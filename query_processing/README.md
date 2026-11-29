@@ -38,6 +38,27 @@ The default pipeline is a chain of small testable stages:
 7. `AbbreviationStage`
 8. `SearchQueryStage`
 
+## Follow-ups and filters
+
+Elliptical follow-ups are resolved only when history contains one unambiguous
+drug and one unambiguous disease. Missing or multiple candidates produce an
+ambiguity and set `needs_clarification=True`; no guess is made.
+
+`Filters.country="DZ"` is a soft preference for Algerian protocols. It does not
+exclude other documents. The language filter is soft metadata for ranking.
+
+Population constraints are explicit constraints inferred only from the query or
+entity lexicon. Pregnancy, pediatric, elderly, sex, and age filters should be
+used as retrieval preferences and must not be interpreted as clinical facts.
+Negation is not converted into a positive population or disease constraint.
+
+Document categories are soft intent preferences:
+
+- `dosage` / `treatment`: treatment protocols and pharmaceutical formularies
+- `contraindication`: treatment protocols and therapeutic guidelines
+- `monitoring`: treatment protocols and therapeutic guidelines
+- `protocol_lookup`: clinical protocols and ministry directives
+
 Stages use dataclass `replace()` operations and can be instantiated and tested
 independently.
 

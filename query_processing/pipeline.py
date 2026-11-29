@@ -24,9 +24,12 @@ from .entities import DictionaryEntityExtractor
 from .intent import RuleIntentClassifier
 from .negation import detect_negations as detect_scope_negations
 from .abbreviations import build_expanded_text, expand_abbreviations
+from .followup import resolve_followup
+from .rewrite import RuleBasedRewriter
+from .filters import build_filters
 
 
-PIPELINE_VERSION = "0.3.0"
+PIPELINE_VERSION = "0.4.0"
 
 
 class PipelineStage(Protocol):
@@ -60,7 +63,7 @@ class LanguageStage:
 
 
 class SearchQueryStage:
-    """Provide original, normalized, and unambiguous-expanded variants."""
+    """Provide original, normalized, and conservative rewriter variants."""
 
     def apply(
         self,
@@ -72,25 +75,15 @@ class SearchQueryStage:
             SearchQuery(text=result.original, kind="original", language=result.language),
             SearchQuery(text=result.normalized, kind="normalized", language=result.language),
         ]
-        expanded = build_expanded_text(result.normalized)
-        if expanded != result.normalized:
-            searches.append(
-                SearchQuery(
-                    text=expanded,
-                    kind="expanded",
-                    language=result.language,
-                )
+        rewriter = RuleBasedRewriter()
+        searches.extend(
+            rewriter.rewrite(
+                result.original,
+                result.normalized,
+                result.language,
+                result.entities,
             )
-        if result.normalized == result.original:
-            searches = searches[:1]
-            if expanded != result.normalized:
-                searches.append(
-                    SearchQuery(
-                        text=expanded,
-                        kind="expanded",
-                        language=result.language,
-                    )
-                )
+        )
         return replace(result, search_queries=searches)
 
 
@@ -113,7 +106,7 @@ class NormalizationStage:
 
 
 class HistoryStage:
-    """Mark whether conversation history may make the query a follow-up."""
+    """Resolve supported elliptical follow-ups without guessing."""
 
     def apply(
         self,
@@ -123,11 +116,32 @@ class HistoryStage:
     ) -> ProcessedQuery:
         if not history:
             return result
-
+        resolved, is_followup, resolved_from_history, ambiguities, entities = resolve_followup(
+            query,
+            history,
+            result.entities,
+        )
+        existing_ambiguities = list(result.ambiguities)
+        existing_ambiguities.extend(ambiguities)
+        normalized = resolved if resolved_from_history else result.normalized
+        intent = result.intent
+        intent_confidence = result.intent_confidence
+        if resolved_from_history:
+            for turn in reversed(history):
+                if turn.processed is not None:
+                    intent = turn.processed.intent
+                    intent_confidence = turn.processed.intent_confidence
+                    break
         return replace(
             result,
-            is_followup=True,
-            resolved_from_history=False,
+            normalized=normalized,
+            entities=entities,
+            ambiguities=existing_ambiguities,
+            needs_clarification=bool(existing_ambiguities),
+            is_followup=is_followup,
+            resolved_from_history=resolved_from_history,
+            intent=intent,
+            intent_confidence=intent_confidence,
         )
 
 
@@ -224,11 +238,35 @@ class AbbreviationStage:
         result: ProcessedQuery,
     ) -> ProcessedQuery:
         _, ambiguities = expand_abbreviations(query)
+        existing = list(result.ambiguities)
+        existing_terms = {(item.term, item.reason) for item in existing}
+        for ambiguity in ambiguities:
+            if (ambiguity.term, ambiguity.reason) not in existing_terms:
+                existing.append(ambiguity)
         return replace(
             result,
-            ambiguities=ambiguities,
-            needs_clarification=bool(ambiguities),
+            ambiguities=existing,
+            needs_clarification=bool(existing),
         )
+
+
+class FilterStage:
+    """Build soft language/country/category and population filters."""
+
+    def apply(
+        self,
+        query: str,
+        history: list[Turn],
+        result: ProcessedQuery,
+    ) -> ProcessedQuery:
+        resolved_text = result.normalized
+        filters = build_filters(
+            result.language,
+            result.intent,
+            result.entities,
+            resolved_text,
+        )
+        return replace(result, filters=filters)
 
 
 class QueryProcessingPipeline:
@@ -276,10 +314,11 @@ class QueryProcessingPipeline:
 DEFAULT_PIPELINE = QueryProcessingPipeline(
     stages=(
         LanguageStage(),
-        HistoryStage(),
         NormalizationStage(),
         EntityStage(),
         IntentStage(),
+        HistoryStage(),
+        FilterStage(),
         NegationStage(),
         AbbreviationStage(),
         SearchQueryStage(),

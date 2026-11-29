@@ -8,6 +8,8 @@ from query_processing.entities import DictionaryEntityExtractor
 from query_processing.intent import RuleIntentClassifier
 from query_processing.negation import detect_negations
 from query_processing.abbreviations import build_expanded_text, expand_abbreviations
+from query_processing.rewrite import RuleBasedRewriter
+from query_processing.filters import build_filters
 
 from query_processing import ProcessedQuery, Turn, process_query
 
@@ -28,7 +30,7 @@ class QueryProcessingTests(unittest.TestCase):
         self.assertEqual(result.search_queries[0].kind, "original")
         self.assertEqual(result.filters.country, "DZ")
         self.assertFalse(result.needs_clarification)
-        self.assertEqual(result.pipeline_version, "0.3.0")
+        self.assertEqual(result.pipeline_version, "0.4.0")
 
         payload = result.to_dict()
         self.assertEqual(payload["original"], query)
@@ -54,7 +56,7 @@ class QueryProcessingTests(unittest.TestCase):
         result = process_query(query, history)
 
         self.assertEqual(result.language, "mixed")
-        self.assertTrue(result.is_followup)
+        self.assertFalse(result.is_followup)
         self.assertFalse(result.resolved_from_history)
         self.assertEqual(result.normalized, query)
 
@@ -174,6 +176,67 @@ class QueryProcessingTests(unittest.TestCase):
         result = process_query("Le patient HTA prend Metformine")
         kinds = {search.kind for search in result.search_queries}
         self.assertIn("expanded", kinds)
+
+    def test_fr_followup_keeps_drug_disease_and_adds_pregnancy(self) -> None:
+        previous = process_query(
+            "Dose de metformine chez le diabétique de type 2 ?"
+        )
+        history = [
+            Turn(role="user", text="Dose de metformine chez le diabétique de type 2 ?", processed=previous)
+        ]
+
+        result = process_query("Et chez la femme enceinte ?", history)
+
+        self.assertTrue(result.is_followup)
+        self.assertTrue(result.resolved_from_history)
+        self.assertFalse(result.needs_clarification)
+        self.assertTrue(result.filters.population.pregnancy)
+        normalized_entities = {entity.normalized for entity in result.entities}
+        self.assertIn("metformin", normalized_entities)
+        self.assertIn("type 2 diabetes", normalized_entities)
+        self.assertIn("pregnancy", normalized_entities)
+
+    def test_ar_followup_resolves_previous_context(self) -> None:
+        previous = process_query("جرعة الأملوديبين عند مرضى الضغط")
+        history = [
+            Turn(role="user", text="جرعة الأملوديبين عند مرضى الضغط", processed=previous)
+        ]
+
+        result = process_query("وكذلك عند الحامل؟", history)
+
+        self.assertTrue(result.is_followup)
+        self.assertTrue(result.resolved_from_history)
+        self.assertTrue(result.filters.population.pregnancy)
+        normalized_entities = {entity.normalized for entity in result.entities}
+        self.assertIn("amlodipine", normalized_entities)
+
+    def test_ambiguous_followup_requests_clarification(self) -> None:
+        previous = process_query("Metformine ou insuline chez le diabétique de type 2 ?")
+        history = [
+            Turn(role="user", text="Metformine ou insuline chez le diabétique de type 2 ?", processed=previous)
+        ]
+
+        result = process_query("Et chez la femme enceinte ?", history)
+
+        self.assertTrue(result.is_followup)
+        self.assertFalse(result.resolved_from_history)
+        self.assertTrue(result.needs_clarification)
+        self.assertTrue(result.ambiguities)
+
+    def test_rewriter_always_keeps_original_and_normalized_and_caps_variants(self) -> None:
+        rewriter = RuleBasedRewriter()
+        result = process_query("HTA Metformine")
+        variants = rewriter.rewrite(
+            result.original,
+            result.normalized,
+            result.language,
+            result.entities,
+        )
+
+        self.assertLessEqual(len(variants), 2)
+        kinds = [search.kind for search in result.search_queries]
+        self.assertIn("original", kinds)
+        self.assertIn("normalized", kinds)
 
 
 if __name__ == "__main__":

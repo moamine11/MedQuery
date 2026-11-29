@@ -1,7 +1,9 @@
 [
   {"type":"disease","normalized":"diabetes","terms":["diabetes","diabète","diabete","السكري","sugar diabetes"]},
   {"type":"disease","normalized":"type 2 diabetes","terms":["DT2","type 2 diabetes","diabetes type 2","diabète type 2","سكري النوع الثاني"]},
+  {"type":"disease","normalized":"type 2 diabetes","terms":["diabétique de type 2","diabetique de type 2","diabetic type 2","patient diabétique"]},
   {"type":"disease","normalized":"hypertension","terms":["hypertension","hypertension artérielle","HTA","high blood pressure","ارتفاع ضغط الدم"]},
+  {"type":"disease","normalized":"hypertension","terms":["مرضى الضغط","الضغط","hypertendu","hypertensive"]},
   {"type":"disease","normalized":"pregnancy","terms":["grossesse","enceinte","pregnancy","pregnant","حامل","الحمل"]},
   {"type":"disease","normalized":"asthma","terms":["asthme","asthma","الربو"]},
   {"type":"disease","normalized":"copd","terms":["BPCO","COPD","maladie pulmonaire obstructive chronique","disease pulmonaire obstructive","انسداد رئوي مزمن"]},
@@ -48,7 +50,7 @@
   {"type":"disease","normalized":"asymptomatic bacteriuria","terms":["bactériurie asymptomatique","asymptomatic bacteriuria","تجرثم بولي بدون أعراض"]},
 
   {"type":"drug","normalized":"metformin","terms":["metformine","metformin","glucophage","ميتفورمين"]},
-  {"type":"drug","normalized":"amlodipine","terms":["amlodipine","نورفاسك","norvasc","أملوديبين"]},
+  {"type":"drug","normalized":"amlodipine","terms":["amlodipine","نورفاسك","norvasc","أملوديبين","الأملوديبين"]},
   {"type":"drug","normalized":"enalapril","terms":["enalapril","enalaprile","إنالابريل"]},
   {"type":"drug","normalized":"ramipril","terms":["ramipril","تريتيك"]},
   {"type":"drug","normalized":"losartan","terms":["losartan","cozaar","لوسارتان"]},
