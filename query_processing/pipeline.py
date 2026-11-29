@@ -82,6 +82,8 @@ class SearchQueryStage:
                 result.normalized,
                 result.language,
                 result.entities,
+                result.protected_terms,
+                result.negations,
             )
         )
         return replace(result, search_queries=searches)

@@ -69,3 +69,27 @@ From the repository root:
 ```sh
 python -m unittest tests/test_query_processing.py -v
 ```
+
+## Draft evaluation
+
+The labeled dataset is at
+`query_processing/eval/dataset.jsonl`. It is draft data and is intended for
+teammate review before it is used for product decisions.
+
+Run the offline evaluation from the repository root:
+
+```sh
+python -m query_processing.eval.runner
+```
+
+The generated report is written to `query_processing/eval/results.md`. It uses
+no Docker, PostgreSQL, pgvector, database connection, or retrieval module.
+
+Douaa's retrieval evaluator can compare original and rewritten variants through:
+
+```python
+from query_processing import process_query, get_retrieval_query_variants
+
+processed = process_query(query)
+comparison = get_retrieval_query_variants(processed)
+```

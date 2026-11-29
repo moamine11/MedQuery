@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from .abbreviations import build_expanded_text
-from .models import Entity, Language, SearchQuery
+from .models import Entity, Language, Negation, ProtectedTerm, ProcessedQuery, SearchQuery
 
 
 ENTITY_DATA = Path(__file__).with_name("data") / "entities.json"
@@ -23,6 +23,8 @@ class Rewriter(Protocol):
         normalized: str,
         language: Language,
         entities: list[Entity],
+        protected_terms: list[ProtectedTerm] | None = None,
+        negations: list[Negation] | None = None,
     ) -> list[SearchQuery]:
         """Return conservative search variants."""
 
@@ -73,6 +75,8 @@ class RuleBasedRewriter:
         normalized: str,
         language: Language,
         entities: list[Entity],
+        protected_terms: list[ProtectedTerm] | None = None,
+        negations: list[Negation] | None = None,
     ) -> list[SearchQuery]:
         variants: list[SearchQuery] = []
 
@@ -88,6 +92,15 @@ class RuleBasedRewriter:
                 unique_entities.append(entity.text)
         if unique_entities:
             keyword_text = " ".join(unique_entities)
+            preserved: list[str] = []
+            for term in protected_terms or []:
+                if term.text not in keyword_text:
+                    preserved.append(term.text)
+            for negation in negations or []:
+                if negation.term not in keyword_text:
+                    preserved.append(negation.term)
+            if preserved:
+                keyword_text = f"{keyword_text} {' '.join(preserved)}".strip()
             if keyword_text != normalized:
                 variants.append(
                     SearchQuery(
@@ -109,3 +122,29 @@ class RuleBasedRewriter:
             )
 
         return variants[:2]
+
+
+def get_retrieval_query_variants(
+    result: ProcessedQuery,
+) -> dict[str, list[str]]:
+    """Return stable original/rewrite buckets for a later retrieval comparison.
+
+    Douaa's retrieval module can send these variants to its own evaluator
+    without importing database or embedding internals.
+    """
+
+    original = [
+        search.text
+        for search in result.search_queries
+        if search.kind == "original"
+    ]
+    rewritten = [
+        search.text
+        for search in result.search_queries
+        if search.kind in ("normalized", "rewritten", "expanded")
+    ]
+    return {
+        "original": original,
+        "rewritten": rewritten,
+        "all": [search.text for search in result.search_queries],
+    }

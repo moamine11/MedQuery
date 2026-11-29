@@ -10,6 +10,7 @@ from query_processing.negation import detect_negations
 from query_processing.abbreviations import build_expanded_text, expand_abbreviations
 from query_processing.rewrite import RuleBasedRewriter
 from query_processing.filters import build_filters
+from query_processing.eval.runner import load_dataset, run_evaluation
 
 from query_processing import ProcessedQuery, Turn, process_query
 
@@ -237,6 +238,31 @@ class QueryProcessingTests(unittest.TestCase):
         kinds = [search.kind for search in result.search_queries]
         self.assertIn("original", kinds)
         self.assertIn("normalized", kinds)
+
+    def test_draft_evaluation_dataset_is_balanced_and_has_20_followups(self) -> None:
+        rows = load_dataset()
+        self.assertEqual(len(rows), 120)
+        languages = {
+            row["expected_language"]
+            for row in rows
+        }
+        self.assertEqual(languages, {"fr", "ar", "en", "mixed"})
+        counts = {
+            language: sum(row["expected_language"] == language for row in rows)
+            for language in languages
+        }
+        self.assertTrue(all(count == 30 for count in counts.values()))
+        self.assertEqual(sum("history" in row for row in rows), 20)
+
+    def test_offline_evaluation_runner_runs_without_database(self) -> None:
+        metrics = run_evaluation()
+        self.assertEqual(metrics["row_count"], 120)
+        self.assertGreaterEqual(metrics["language_accuracy"], 0.0)
+        self.assertLessEqual(metrics["language_accuracy"], 1.0)
+        self.assertGreaterEqual(metrics["intent_macro_f1"], 0.0)
+        self.assertLessEqual(metrics["intent_macro_f1"], 1.0)
+        self.assertEqual(len(metrics["samples"]), 25)
+        self.assertTrue(metrics["failures"] is not None)
 
 
 if __name__ == "__main__":
