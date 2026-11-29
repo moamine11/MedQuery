@@ -20,9 +20,13 @@ from .models import (
 )
 from .language import detect_language
 from .normalize import normalize_query
+from .entities import DictionaryEntityExtractor
+from .intent import RuleIntentClassifier
+from .negation import detect_negations as detect_scope_negations
+from .abbreviations import build_expanded_text, expand_abbreviations
 
 
-PIPELINE_VERSION = "0.2.0"
+PIPELINE_VERSION = "0.3.0"
 
 
 class PipelineStage(Protocol):
@@ -56,7 +60,7 @@ class LanguageStage:
 
 
 class SearchQueryStage:
-    """Provide original and normalized query variants."""
+    """Provide original, normalized, and unambiguous-expanded variants."""
 
     def apply(
         self,
@@ -68,8 +72,25 @@ class SearchQueryStage:
             SearchQuery(text=result.original, kind="original", language=result.language),
             SearchQuery(text=result.normalized, kind="normalized", language=result.language),
         ]
+        expanded = build_expanded_text(result.normalized)
+        if expanded != result.normalized:
+            searches.append(
+                SearchQuery(
+                    text=expanded,
+                    kind="expanded",
+                    language=result.language,
+                )
+            )
         if result.normalized == result.original:
             searches = searches[:1]
+            if expanded != result.normalized:
+                searches.append(
+                    SearchQuery(
+                        text=expanded,
+                        kind="expanded",
+                        language=result.language,
+                    )
+                )
         return replace(result, search_queries=searches)
 
 
@@ -111,7 +132,7 @@ class HistoryStage:
 
 
 class EmptyAnalysisStage:
-    """Leave intent and entities empty in the conservative stub."""
+    """Compatibility stage retained for custom pipeline composition."""
 
     def apply(
         self,
@@ -120,6 +141,94 @@ class EmptyAnalysisStage:
         result: ProcessedQuery,
     ) -> ProcessedQuery:
         return result
+
+
+class EntityStage:
+    """Extract entities with the editable dictionary extractor."""
+
+    def __init__(self) -> None:
+        self.extractor = DictionaryEntityExtractor()
+
+    def apply(
+        self,
+        query: str,
+        history: list[Turn],
+        result: ProcessedQuery,
+    ) -> ProcessedQuery:
+        entities = self.extractor.extract(query)
+        population = result.filters.population
+        pregnancy = population.pregnancy
+        pediatric = population.pediatric
+        elderly = population.elderly
+
+        normalized = {entity.normalized.lower() for entity in entities}
+        if "pregnancy" in normalized:
+            pregnancy = True
+        if "pediatric" in normalized or "infant" in normalized or "neonate" in normalized:
+            pediatric = True
+        if "elderly" in normalized:
+            elderly = True
+
+        filters = replace(
+            result.filters,
+            population=replace(
+                population,
+                pregnancy=pregnancy,
+                pediatric=pediatric,
+                elderly=elderly,
+            ),
+        )
+        return replace(result, entities=entities, filters=filters)
+
+
+class IntentStage:
+    """Classify query intent with replaceable rules."""
+
+    def __init__(self) -> None:
+        self.classifier = RuleIntentClassifier()
+
+    def apply(
+        self,
+        query: str,
+        history: list[Turn],
+        result: ProcessedQuery,
+    ) -> ProcessedQuery:
+        intent, confidence = self.classifier.classify(query)
+        return replace(
+            result,
+            intent=intent,
+            intent_confidence=confidence,
+        )
+
+
+class NegationStage:
+    """Detect negation cues and scopes without rewriting them."""
+
+    def apply(
+        self,
+        query: str,
+        history: list[Turn],
+        result: ProcessedQuery,
+    ) -> ProcessedQuery:
+        negations = detect_scope_negations(query)
+        return replace(result, negations=negations)
+
+
+class AbbreviationStage:
+    """Find unambiguous expansions and flag ambiguous abbreviations."""
+
+    def apply(
+        self,
+        query: str,
+        history: list[Turn],
+        result: ProcessedQuery,
+    ) -> ProcessedQuery:
+        _, ambiguities = expand_abbreviations(query)
+        return replace(
+            result,
+            ambiguities=ambiguities,
+            needs_clarification=bool(ambiguities),
+        )
 
 
 class QueryProcessingPipeline:
@@ -168,8 +277,11 @@ DEFAULT_PIPELINE = QueryProcessingPipeline(
     stages=(
         LanguageStage(),
         HistoryStage(),
-        EmptyAnalysisStage(),
         NormalizationStage(),
+        EntityStage(),
+        IntentStage(),
+        NegationStage(),
+        AbbreviationStage(),
         SearchQueryStage(),
     )
 )

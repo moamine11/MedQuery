@@ -31,8 +31,12 @@ The default pipeline is a chain of small testable stages:
 
 1. `LanguageStage`
 2. `HistoryStage`
-3. `EmptyAnalysisStage`
-4. `SearchQueryStage`
+3. `NormalizationStage`
+4. `EntityStage`
+5. `IntentStage`
+6. `NegationStage`
+7. `AbbreviationStage`
+8. `SearchQueryStage`
 
 Stages use dataclass `replace()` operations and can be instantiated and tested
 independently.

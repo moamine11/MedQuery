@@ -4,6 +4,10 @@ import json
 import unittest
 from query_processing.language import detect_language
 from query_processing.normalize import find_protected_terms, normalize_query
+from query_processing.entities import DictionaryEntityExtractor
+from query_processing.intent import RuleIntentClassifier
+from query_processing.negation import detect_negations
+from query_processing.abbreviations import build_expanded_text, expand_abbreviations
 
 from query_processing import ProcessedQuery, Turn, process_query
 
@@ -18,13 +22,13 @@ class QueryProcessingTests(unittest.TestCase):
         self.assertEqual(result.original, query)
         self.assertEqual(result.normalized, query)
         self.assertEqual(result.language, "fr")
-        self.assertEqual(result.intent, "other")
-        self.assertEqual(result.intent_confidence, 0.0)
+        self.assertEqual(result.intent, "dosage")
+        self.assertGreater(result.intent_confidence, 0.0)
         self.assertEqual(result.search_queries[0].text, query)
         self.assertEqual(result.search_queries[0].kind, "original")
         self.assertEqual(result.filters.country, "DZ")
         self.assertFalse(result.needs_clarification)
-        self.assertEqual(result.pipeline_version, "0.2.0")
+        self.assertEqual(result.pipeline_version, "0.3.0")
 
         payload = result.to_dict()
         self.assertEqual(payload["original"], query)
@@ -38,7 +42,7 @@ class QueryProcessingTests(unittest.TestCase):
         self.assertEqual(result.language, "ar")
         self.assertEqual(result.original, query)
         self.assertEqual(result.search_queries[0].text, query)
-        self.assertEqual(result.entities, [])
+        self.assertGreater(len(result.entities), 0)
 
     def test_mixed_stub_does_not_resolve_from_history(self) -> None:
         history = [
@@ -105,6 +109,71 @@ class QueryProcessingTests(unittest.TestCase):
             normalized, protected, _ = normalize_query(query)
             self.assertEqual(normalized, query)
             self.assertTrue(any(term.kind == "number" for term in protected))
+
+    def test_entity_dictionary_fr_ar_en(self) -> None:
+        extractor = DictionaryEntityExtractor()
+
+        diseases = extractor.extract("Le patient DT2 prend Metformine")
+        by_normalized = {entity.normalized for entity in diseases}
+        self.assertIn("type 2 diabetes", by_normalized)
+        self.assertIn("metformin", by_normalized)
+
+        arabic = extractor.extract("مريض حامل يعاني من ارتفاع ضغط الدم")
+        arabic_types = {entity.normalized for entity in arabic}
+        self.assertIn("pregnancy", arabic_types)
+        self.assertIn("hypertension", arabic_types)
+
+    def test_entity_ner_interface_placeholder_is_replacable(self) -> None:
+        class TestExtractor:
+            def extract(self, text: str) -> list:
+                return []
+
+        self.assertEqual(TestExtractor().extract("anything"), [])
+
+    def test_intent_classifier_all_categories(self) -> None:
+        classifier = RuleIntentClassifier()
+        cases = [
+            ("Quel traitement pour le diabète ?", "treatment"),
+            ("Quelle dose de metformine ?", "dosage"),
+            ("Contre-indication chez la femme enceinte ?", "contraindication"),
+            ("Quel suivi et monitoring ?", "monitoring"),
+            ("Quel protocole officiel ?", "protocol_lookup"),
+            ("ما الجرعة المناسبة؟", "dosage"),
+            ("السلام عليكم", "other"),
+        ]
+        for query, expected in cases:
+            intent, confidence = classifier.classify(query)
+            self.assertEqual(intent, expected)
+            if expected != "other":
+                self.assertGreater(confidence, 0.0)
+
+    def test_negation_scope_preserves_sans(self) -> None:
+        query = "sans insuffisance rénale"
+        negations = detect_negations(query)
+        self.assertTrue(negations)
+        self.assertIn("sans", negations[0].term)
+        self.assertIn("insuffisance rénale", negations[0].scope)
+
+        for cue in ("pas de diabète", "ne prends pas d'aspirine", "without asthma", "لا سكري", "عدم حمل"):
+            detected = detect_negations(cue)
+            self.assertTrue(detected)
+
+        result = process_query("Metformine sans insuffisance rénale")
+        self.assertTrue(result.negations)
+        self.assertIn("sans insuffisance rénale", result.normalized)
+
+    def test_unambiguous_abbreviation_expands_search_both_forms(self) -> None:
+        expanded = build_expanded_text("Le patient HTA reçoit 500 mg")
+        self.assertIn("HTA", expanded)
+        self.assertIn("hypertension artérielle", expanded)
+
+        _, ambiguities = expand_abbreviations("Le patient MS")
+        self.assertEqual(len(ambiguities), 1)
+        self.assertEqual(ambiguities[0].term, "MS")
+
+        result = process_query("Le patient HTA prend Metformine")
+        kinds = {search.kind for search in result.search_queries}
+        self.assertIn("expanded", kinds)
 
 
 if __name__ == "__main__":
