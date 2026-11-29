@@ -13,6 +13,8 @@ from .models import (
     Turn,
 )
 from .pipeline import process_query
+from .language import detect_language
+from .normalize import normalize_query
 
 __all__ = [
     "Ambiguity",
@@ -26,4 +28,6 @@ __all__ = [
     "SearchQuery",
     "Turn",
     "process_query",
+    "detect_language",
+    "normalize_query",
 ]

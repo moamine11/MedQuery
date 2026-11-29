@@ -41,6 +41,7 @@ class LanguageSegment:
     language: Language
     start: int
     end: int
+    confidence: float = 0.0
 
 
 @dataclass(frozen=True)

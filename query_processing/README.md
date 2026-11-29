@@ -16,7 +16,8 @@ print(result.to_json(indent=2))
 ## Important behavior
 
 - `original` is the query exactly as supplied.
-- `normalized` is unchanged in this stub.
+- `normalized` applies NFC, safe whitespace cleanup, Arabic Unicode cleanup,
+  Arabic-Indic digit conversion, and high-threshold medical-word correction.
 - The stub never rewrites drug names, numbers, units, or negation.
 - `search_queries` contains the original text only.
 - Entities, intent, protected terms, and negations remain empty until later
