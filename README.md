@@ -107,11 +107,10 @@ For full-scale GPU/HPC execution via Kubeflow JupyterLab, see [notebooks/full_in
 
 ## Automated Tests
 
-Database tests require Docker PostgreSQL running and `.env` sourced (every database test runs inside a rolled-back transaction):
+The complete suite requires Docker and the project Python environment. It starts a disposable pgvector database and runs database tests in rolled-back transactions.
 
 ```sh
-set -a && . ./.env && set +a
-.venv/bin/python -m unittest discover -s tests -v
+tests/run_isolated.sh
 ```
 
 ---

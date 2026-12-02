@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from psycopg import errors
 
-from database.connection import connect
+from integration_database import connect
 
 
 class DatabaseTests(unittest.TestCase):

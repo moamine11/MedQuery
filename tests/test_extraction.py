@@ -12,11 +12,12 @@ import pymupdf
 from experiments.extraction.engines import pdf_box, result, word
 from ingestion.extraction.assemble import finalize_asset, margin_signature
 from ingestion.extraction.config import file_hash, fingerprint, load_profile
-from ingestion.extraction.layout import order_lines, valid_box
+from ingestion.extraction.layout import order_lines, printed_label, valid_box
 from ingestion.extraction.normalize import assemble_normalized, normalize
 from ingestion.extraction.page import process_page
 from ingestion.extraction.runner import checkpoint_read, checkpoint_write, process_job, run, snapshot
-from ingestion.extraction.selection import Asset, page_numbers, select
+from ingestion.extraction.routing import graphics
+from ingestion.extraction.selection import Asset, page_numbers, select, select_from_manifest
 from ingestion.extraction.structure import build_tables
 from ingestion.intake import IntakeError
 
@@ -73,6 +74,42 @@ class NormalizationTests(unittest.TestCase):
 
 
 class GeometryAndRoutingTests(unittest.TestCase):
+    def test_filled_pdf_rules_route_to_table_detection(self):
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            for y in (100, 140, 180, 220, 260):
+                page.draw_rect((60, y, 500, y + .5), color=None, fill=(0, 0, 0))
+            for x in (60, 280, 500):
+                page.draw_rect((x, 100, x + .5, 260), color=None, fill=(0, 0, 0))
+            _, features = graphics(page)
+            self.assertTrue(features["grid"])
+
+    def test_printed_page_prefix_requires_margin_and_preserves_label(self):
+        lines = [
+            {"text": "Page 49", "bbox": [.1, .12, .2, .14]},
+            {"text": "page 11 ", "bbox": [.8, .96, .9, .98]},
+        ]
+        label, evidence = printed_label(lines, None)
+        self.assertEqual(label, "page 11")
+        self.assertEqual(evidence["bbox"], lines[1]["bbox"])
+
+    def test_v2_local_manifest_defaults_to_reviewed_pages_and_blocks_expansion(self):
+        item = {
+            "asset_key": "asset", "record_id": "rec", "sha256": "a" * 64,
+            "collection_root": ".", "collection": "test", "asset_path": "test.pdf",
+            "asset_role": "primary", "pages": 8, "bytes": 10, "language": "fr",
+            "v2_sample_pages": [2, 4],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "sample.json"
+            manifest.write_text(json.dumps({
+                "schema_version": 1, "v2_scope": "private_local_sample_only", "eligible_assets": [item],
+            }))
+            assets, _, _ = select_from_manifest(manifest, [], [])
+            self.assertEqual(assets[0].selected_pages, (2, 4))
+            with self.assertRaisesRegex(ValueError, "exceed the reviewed"):
+                select_from_manifest(manifest, [], ["asset:2-4"])
+
     def test_cropbox_rotated_transform(self):
         with pymupdf.open() as pdf:
             page = pdf.new_page(width=600, height=800)

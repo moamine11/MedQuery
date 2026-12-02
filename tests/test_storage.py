@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from psycopg import errors
 
-from database.connection import connect
+from integration_database import connect
 from ingestion.chunking import read_jsonl, write_jsonl
 from ingestion.embeddings import DEFAULT_MODEL, format_passage_input, get_model_spec, input_digest
 from ingestion.storage import load_pipeline_outputs, research_retrieve

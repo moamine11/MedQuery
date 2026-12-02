@@ -1,0 +1,28 @@
+name: medical-rag-v2
+services:
+  postgres:
+    image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/v2_admin_password
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    secrets:
+      - v2_admin_password
+    healthcheck:
+      test: ["CMD", "gosu", "postgres", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+secrets:
+  v2_admin_password:
+    file: ./secrets/phase0-v2/admin-password
+
+volumes:
+  postgres_data:

@@ -43,6 +43,7 @@ def arguments():
     add_chunk_command(commands)
     add_embed_command(commands)
     add_load_command(commands)
+    add_load_command(commands, name="load-v2")
     return parser
 
 
@@ -114,6 +115,12 @@ def main():
         from .storage import main as load
 
         return load(args)
+    if args.command == "load-v2":
+        from database.v2_connection import connect_v2
+
+        from .storage import main as load
+
+        return load(args, connection_factory=connect_v2)
     root = args.root.resolve()
     output = args.output.resolve() if args.output else None
     if not root.is_dir():

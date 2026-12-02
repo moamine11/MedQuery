@@ -34,7 +34,13 @@ def graphics(page):
         for item in path["items"]:
             if item[0] == "re":
                 box = item[1] * page.rotation_matrix
-                if .03 * page.rect.width <= box.width <= .95 * page.rect.width and .005 * page.rect.height <= box.height:
+                # PDF generators can fill thin rectangles instead of stroking
+                # rules. Treat those strips as edges, not as cell rectangles.
+                if box.height <= 1 and box.width >= .08 * page.rect.width:
+                    horizontal += 1
+                elif box.width <= 1 and box.height >= .02 * page.rect.height:
+                    vertical += 1
+                elif .03 * page.rect.width <= box.width <= .95 * page.rect.width and .005 * page.rect.height <= box.height:
                     horizontal += 2
                     vertical += 2
             elif item[0] == "l":
@@ -55,7 +61,7 @@ def inspect_page(page, raw, lines, language, profile):
     lang = language.split("-")[0]
     rtl = lang == "ar" or (a >= profile["arabic_min_letters"] and a >= l)
     lang = "mixed" if (lang == "mul" or (a >= profile["arabic_min_letters"] and l >= 35 and (not rtl or l / max(a + l, 1) > .3))) else (
-        "ar" if rtl else lang if lang in ("fr", "en") else "und"
+        "ar" if rtl else lang if lang in profile["ocr_languages"] else "und"
     )
     images, drawing = graphics(page)
     traces = page.get_texttrace()

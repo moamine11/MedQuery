@@ -13,7 +13,8 @@ CRITICAL = re.compile(
     r"[+−–<>≤≥±-]?\d+(?:[.,٫٬:/–−-]\d+)*(?:[²³⁰¹⁴⁵⁶⁷⁸⁹%٪])?"
     r"|(?<!\w)(?:μg|µg|mcg|mg|kg|mL|mmHg|mmol|m²|m³|IU|UI|"
     r"hours?|days?|weeks?|jours?|semaines?|heures?|fois|not|never|without|"
-    r"sans|jamais|pas|contre-indiqu\w*|لا|لم|لن|ليس|عدم|دون|غير|يجب|ضرورة)(?!\w)",
+    r"sans|jamais|pas|contre-indiqu\w*|no|nunca|sin|semanas?|días?|horas?|veces|contraindicad\w*|"
+    r"لا|لم|لن|ليس|عدم|دون|غير|يجب|ضرورة)(?!\w)",
     re.IGNORECASE,
 )
 DEPENDENT = re.compile(r"(?:\b(?:see|shown in|table|figure|fig\.|algorithm|voir|tableau|ci-dessus|ci-dessous)\b|الجدول|الشكل|الخوارزمية)", re.I)

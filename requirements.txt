@@ -5,3 +5,5 @@ pycountry>=24.6,<27
 tokenizers>=0.20,<1
 torch>=2.8,<3
 transformers>=4.57,<6
+
+openpyxl>=3.1,<4

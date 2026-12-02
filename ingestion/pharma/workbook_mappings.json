@@ -1,0 +1,1981 @@
+{
+  "format_version": 1,
+  "academic_selection_sha256": "a289246c4dc1bbe2dd3aeedba5c75260f3adeb7455e351f6a78f100ada339f64",
+  "workbooks": {
+    "algeria/availability_observatory/DZ-OBS-2022-08.xlsx": {
+      "sha256": "5f5975c9ad2edbd0d30a0cfaa6b41ac9798fadb6b81d2f22c7b0f963bd09a96c",
+      "bytes": 230276,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-ac34eb5f25bd22b5e7cbc223ff2a1d97e17d315e372cb76d0071ab1c3dcece38",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-availability",
+      "series_title": "Observatoire de la disponibilité des produits pharmaceutiques (August 2022)",
+      "language": "fr",
+      "edition": "2022-08",
+      "title": "Observatoire de la disponibilité des produits pharmaceutiques (August 2022)",
+      "sheets": {
+        "Liste Globale": {
+          "role": "availability_observation",
+          "header_row": 11,
+          "expected_record_like_rows": 2242,
+          "audited_last_nonempty_row": 2253,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_1"
+        },
+        "01 ALLERGOLOGIES": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 64,
+          "audited_last_nonempty_row": 65,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "03 ANTALGIQUES ": {
+          "role": "availability_observation",
+          "header_row": 2,
+          "expected_record_like_rows": 121,
+          "audited_last_nonempty_row": 123,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_1"
+        },
+        "04 ANTI-INFLAMMATOIRES": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 174,
+          "audited_last_nonempty_row": 175,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "05 CANCEROLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 14,
+          "audited_last_nonempty_row": 15,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "06 CARDIOLOGIE ET ANGIOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 422,
+          "audited_last_nonempty_row": 423,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "07 DERMATOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 90,
+          "audited_last_nonempty_row": 91,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "08 DIAGNOSTIQUE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 13,
+          "audited_last_nonempty_row": 14,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "09 ENDOCRINOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 105,
+          "audited_last_nonempty_row": 106,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "10 GASTRO-ENTEROLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 162,
+          "audited_last_nonempty_row": 163,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "11 GYNECOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 36,
+          "audited_last_nonempty_row": 37,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "12 HEMATOLOGIE HEMOSTASE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 59,
+          "audited_last_nonempty_row": 60,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "13 INFECTIOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 238,
+          "audited_last_nonempty_row": 239,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "14 METABOLISME ET DIABETE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 163,
+          "audited_last_nonempty_row": 164,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "15 NEUROLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 142,
+          "audited_last_nonempty_row": 143,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "16 PSYCHIATRIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 192,
+          "audited_last_nonempty_row": 193,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "17 OPHTALMOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 55,
+          "audited_last_nonempty_row": 56,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "18 OTOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 14,
+          "audited_last_nonempty_row": 15,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "19 PARASITOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 11,
+          "audited_last_nonempty_row": 12,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "20 PNEUMOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 70,
+          "audited_last_nonempty_row": 71,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "21 RHUMATOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 50,
+          "audited_last_nonempty_row": 51,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "22 RHINOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 22,
+          "audited_last_nonempty_row": 23,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "23 STOMATOLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 3,
+          "audited_last_nonempty_row": 4,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        },
+        "25 UROLOGIE ET NEPHROLOGIE": {
+          "role": "availability_observation",
+          "header_row": 1,
+          "expected_record_like_rows": 22,
+          "audited_last_nonempty_row": 23,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_2"
+        }
+      }
+    },
+    "algeria/nomenclature/DZ-NOM-2026-10.xlsx": {
+      "sha256": "eb9015152005b3a54b8b94abf990baba0f57f4a309a858688bde781ab385b342",
+      "bytes": 1256896,
+      "pilot_role": "october_2026_baseline",
+      "candidate_id": "MQ-V2-cd8d054378b58c26b728f2c2e873eb12ab67bf9bbf048878e23098847021afe6",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2026-10",
+      "title": "DZ-NOM-2026-10",
+      "sheets": {
+        "Nomenclature Octobre 2026": {
+          "role": "main_registry",
+          "header_row": 13,
+          "expected_record_like_rows": 5397,
+          "audited_last_nonempty_row": 5410,
+          "layout": "layout_3"
+        },
+        "SUSPENSION TEMPORAIRE": {
+          "role": "temporary_suspension",
+          "header_row": 13,
+          "expected_record_like_rows": 87,
+          "audited_last_nonempty_row": 100,
+          "relationships": [
+            [
+              "within-edition status versus main snapshot",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 13,
+          "expected_record_like_rows": 1490,
+          "audited_last_nonempty_row": 1503,
+          "relationships": [
+            [
+              "within-edition status versus main snapshot",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 13,
+          "expected_record_like_rows": 2679,
+          "audited_last_nonempty_row": 2692,
+          "relationships": [
+            [
+              "within-edition status versus main snapshot",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/DZ-NOM-NONRENOUV.xlsx": {
+      "sha256": "9886624f7ad1725f7ae37f79c948ec3682eebb1a848a33ce03a1067088a7ef53",
+      "bytes": 420038,
+      "pilot_role": "august_2025_non_renewal",
+      "candidate_id": "MQ-V2-b1e127c31105f3ab0863f7d224163fe34db0acf23293580f83c19deab960567d",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-non_renewal",
+      "series_title": "DZ-NOM-NONRENOUV",
+      "language": "fr",
+      "edition": "2025-08-31",
+      "title": "DZ-NOM-NONRENOUV",
+      "sheets": {
+        "Non renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1515,
+          "audited_last_nonempty_row": 1527,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_6"
+        }
+      }
+    },
+    "algeria/nomenclature/DZ-NOM-RETRAIT.xlsx": {
+      "sha256": "8af799027f1084af2b66680fefd7e2d07adfacaff8293abb296e3afeae3e4579",
+      "bytes": 559916,
+      "pilot_role": "august_2025_withdrawal",
+      "candidate_id": "MQ-V2-6501b6adfe4f210e62472b6f3584bbb68809321451b94d0c303d9fe63ee18b01",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-withdrawal",
+      "series_title": "DZ-NOM-RETRAIT",
+      "language": "fr",
+      "edition": "2025-08-31",
+      "title": "DZ-NOM-RETRAIT",
+      "sheets": {
+        "retrais ": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2681,
+          "audited_last_nonempty_row": 2692,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2024-08.xlsx": {
+      "sha256": "c89ff2eb6c4ef5bf0645f30b0c022b3b09f27f8fbb135494752dbef5e8764c07",
+      "bytes": 2067090,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-6f8a146afbadcda79a472e42e7d768702609745790abf6efbc1d34a8da568632",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2024-08",
+      "title": "DZ-NOM-HIST-2024-08",
+      "sheets": {
+        "Nomenclature AOUT 2024": {
+          "role": "main_registry",
+          "header_row": 17,
+          "expected_record_like_rows": 4901,
+          "audited_last_nonempty_row": 4919,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_8"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1646,
+          "audited_last_nonempty_row": 1659,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2535,
+          "audited_last_nonempty_row": 2549,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2024-12.xlsx": {
+      "sha256": "7e3db97ffcc06145b8dd6079b2730691df605d9a6cc7e065546cdd8e73ace002",
+      "bytes": 1371306,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-c0629ccdd9856bb6674479d4f3323fc855a184b3e4afab6e31bcee55ac71c6ed",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2024-12",
+      "title": "DZ-NOM-HIST-2024-12",
+      "sheets": {
+        "Nomenclature DECEMBRE 2024": {
+          "role": "main_registry",
+          "header_row": 17,
+          "expected_record_like_rows": 5039,
+          "audited_last_nonempty_row": 5057,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_8"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1606,
+          "audited_last_nonempty_row": 1621,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_6"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 12,
+          "expected_record_like_rows": 2525,
+          "audited_last_nonempty_row": 2538,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-03.xlsx": {
+      "sha256": "387d61704a25de621ab82a7c0ee0c63e6fcc50d2cec2d8ef23e533260b30bd1e",
+      "bytes": 1757438,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-e5ca3b39fe49a83ee80c6c5641e1a1c3edb7c7ac5aaf9d7dd172d644018d0319",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-03",
+      "title": "DZ-NOM-HIST-2025-03",
+      "sheets": {
+        "Nomenclature MARS 2025": {
+          "role": "main_registry",
+          "header_row": 17,
+          "expected_record_like_rows": 4991,
+          "audited_last_nonempty_row": 5009,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_8"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1539,
+          "audited_last_nonempty_row": 1553,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_6"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2685,
+          "audited_last_nonempty_row": 2697,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-05.xlsx": {
+      "sha256": "2309d4076114b246f6b0c7c168db5ea89ecde76375980f0ebb7ad572e613e4f8",
+      "bytes": 1405524,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-11f5958738faf0c60402dc9219708caf60a1677ce661e88a4fb193286f10a7bd",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-05",
+      "title": "DZ-NOM-HIST-2025-05",
+      "sheets": {
+        "Nomenclature MAI 2025": {
+          "role": "main_registry",
+          "header_row": 17,
+          "expected_record_like_rows": 5029,
+          "audited_last_nonempty_row": 5046,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1533,
+          "audited_last_nonempty_row": 1545,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2681,
+          "audited_last_nonempty_row": 2692,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-07.xlsx": {
+      "sha256": "4d117982130a813e10e7884957bda3dce0ba4435ae9c2e0f5321db021a580208",
+      "bytes": 1413144,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-444e6d1c4f0166eba340aa76bf1f33935740fad0cdd3ffcfe6ddb5870dedbf0f",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-07",
+      "title": "DZ-NOM-HIST-2025-07",
+      "sheets": {
+        "Nomenclature JUIN 2025": {
+          "role": "main_registry",
+          "header_row": 17,
+          "expected_record_like_rows": 5094,
+          "audited_last_nonempty_row": 5111,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_8"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1520,
+          "audited_last_nonempty_row": 1532,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_6"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2681,
+          "audited_last_nonempty_row": 2692,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-09.xlsx": {
+      "sha256": "efea94a496ee6becd16bd22560625726b62fbfd19e0dbfbf17a736f597b72437",
+      "bytes": 1307752,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-2ed15421c1d942aac5fd10e727b2618e8a8f17db0ec827ddc49cd157664e4dde",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-09",
+      "title": "DZ-NOM-HIST-2025-09",
+      "sheets": {
+        "Nomenclature Septembre 2025": {
+          "role": "main_registry",
+          "header_row": 16,
+          "expected_record_like_rows": 5145,
+          "audited_last_nonempty_row": 5161,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_8"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1511,
+          "audited_last_nonempty_row": 1523,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_6"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2680,
+          "audited_last_nonempty_row": 2691,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_7"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-10.xlsx": {
+      "sha256": "c292359703353482b54da2957246d039d785888cd4c851e414deed7ffe6dda55",
+      "bytes": 1630383,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-bbab70fb8f2042cd3bae4214fc0e9023202e00a1be6bfc231f69f02d2513022a",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-10",
+      "title": "DZ-NOM-HIST-2025-10",
+      "sheets": {
+        "Nomenclature Octobre 2025": {
+          "role": "main_registry",
+          "header_row": 14,
+          "expected_record_like_rows": 5176,
+          "audited_last_nonempty_row": 5190,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1508,
+          "audited_last_nonempty_row": 1522,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 14,
+          "expected_record_like_rows": 2680,
+          "audited_last_nonempty_row": 2694,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-11.xlsx": {
+      "sha256": "88395d51f24ce99e2705983c4a419e379eb9830329672f91594c5c28eb742f35",
+      "bytes": 1450990,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-4586dcbe30f504455122f7cc96b330d69dde3ca0e4cc1aa78e69c5ac3afc06bf",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-11",
+      "title": "DZ-NOM-HIST-2025-11",
+      "sheets": {
+        "Nomenclature Novembre 2025": {
+          "role": "main_registry",
+          "header_row": 14,
+          "expected_record_like_rows": 5220,
+          "audited_last_nonempty_row": 5234,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1507,
+          "audited_last_nonempty_row": 1521,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 14,
+          "expected_record_like_rows": 2680,
+          "audited_last_nonempty_row": 2694,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2025-12.xlsx": {
+      "sha256": "a412ae57633ed26618b5f3a9511999b58a3f0219b4f59a586a52fd8a14677fe8",
+      "bytes": 1648483,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-8322500d69fb759b15d382a52b71f2f1caa212f0181c1a6455c6ef240051cd6a",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025-12",
+      "title": "DZ-NOM-HIST-2025-12",
+      "sheets": {
+        "Nomenclature Décembre 2025": {
+          "role": "main_registry",
+          "header_row": 14,
+          "expected_record_like_rows": 5265,
+          "audited_last_nonempty_row": 5279,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1503,
+          "audited_last_nonempty_row": 1517,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 14,
+          "expected_record_like_rows": 2680,
+          "audited_last_nonempty_row": 2694,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2026-02.xlsx": {
+      "sha256": "413707c591045857f784cde8628264ebf0ad024e6ff0018e500854a5c46e9aaf",
+      "bytes": 1467948,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-19fc5f5d0fef36d5b63088a048eca885e16ff2c153559ad442d39122917042f8",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2026-02",
+      "title": "DZ-NOM-HIST-2026-02",
+      "sheets": {
+        "Nomenclature Février 2026": {
+          "role": "main_registry",
+          "header_row": 14,
+          "expected_record_like_rows": 5298,
+          "audited_last_nonempty_row": 5312,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1498,
+          "audited_last_nonempty_row": 1512,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 14,
+          "expected_record_like_rows": 2679,
+          "audited_last_nonempty_row": 2693,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2026-04.xlsx": {
+      "sha256": "6af239882eaccb4742e543d954725f0a646e3ed03bb81771b5a5f6eef39f6508",
+      "bytes": 1469818,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-83e945ea49b0080eba483d9c3f0e3f11a69563f41e184dbb83eefddfeaef2c95",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2026-04",
+      "title": "DZ-NOM-HIST-2026-04",
+      "sheets": {
+        "Nomenclature Avril 2026": {
+          "role": "main_registry",
+          "header_row": 14,
+          "expected_record_like_rows": 5337,
+          "audited_last_nonempty_row": 5351,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1495,
+          "audited_last_nonempty_row": 1509,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 14,
+          "expected_record_like_rows": 2679,
+          "audited_last_nonempty_row": 2693,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2026-06.xlsx": {
+      "sha256": "44e69a29df6bfe25632ca55d985605b259683f42badabbddeef9b2a8e3c78228",
+      "bytes": 1453516,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-a1aa839798e7d6cfd32aa5ebcc554f9f7ea1c010c6056a1669ec0bb102b7ea19",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2026-06",
+      "title": "DZ-NOM-HIST-2026-06",
+      "sheets": {
+        "Nomenclature Juin 2026": {
+          "role": "main_registry",
+          "header_row": 14,
+          "expected_record_like_rows": 5381,
+          "audited_last_nonempty_row": 5395,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 14,
+          "expected_record_like_rows": 1495,
+          "audited_last_nonempty_row": 1509,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 14,
+          "expected_record_like_rows": 2679,
+          "audited_last_nonempty_row": 2693,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/nomenclature/history/DZ-NOM-HIST-2026-08.xlsx": {
+      "sha256": "950617aaf9fc1417be4fd9624a7f880c6aa753d91cbfa8d903a9646969c65dee",
+      "bytes": 1252820,
+      "pilot_role": "august_2026_historical_comparison",
+      "candidate_id": "MQ-V2-a67d927aab88d2fdb3041b4bc5c04253916f340eaa0010ced81a7dff03de416a",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-registry",
+      "series_title": "Nomenclature nationale des produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2026-08",
+      "title": "DZ-NOM-HIST-2026-08",
+      "sheets": {
+        "Nomenclature Aout 2026": {
+          "role": "main_registry",
+          "header_row": 16,
+          "expected_record_like_rows": 5425,
+          "audited_last_nonempty_row": 5441,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        },
+        "Non Renouvelés ": {
+          "role": "non_renewal",
+          "header_row": 12,
+          "expected_record_like_rows": 1491,
+          "audited_last_nonempty_row": 1503,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Non Renouvelés "
+            ]
+          ],
+          "layout": "layout_4"
+        },
+        "Retraits": {
+          "role": "withdrawal",
+          "header_row": 11,
+          "expected_record_like_rows": 2679,
+          "audited_last_nonempty_row": 2690,
+          "relationships": [
+            [
+              "latest like sheet",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Retraits"
+            ]
+          ],
+          "layout": "layout_5"
+        }
+      }
+    },
+    "algeria/registrations_by_year/DZ-REG-2021.xlsx": {
+      "sha256": "4ecf798842243ee6419c30dc88b6625871c53ba66a662ceea685a11c38f55bb7",
+      "bytes": 100484,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-8a1be4868d5b1aa0088bda30914a49eddae5240ccc202fe8d7c64a41a2e58217",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-annual-registration",
+      "series_title": "Enregistrements annuels de produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2021",
+      "title": "DZ-REG-2021",
+      "sheets": {
+        "2021": {
+          "role": "registration_activity",
+          "header_row": 11,
+          "expected_record_like_rows": 329,
+          "audited_last_nonempty_row": 340,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        }
+      }
+    },
+    "algeria/registrations_by_year/DZ-REG-2022.xlsx": {
+      "sha256": "ada5b6abe0b1afa5cf68ba2fc3e7475e355f8e71a00b03fc80108d4b2fbb328c",
+      "bytes": 81020,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-f8956b4a31991cfb32407bebe9662b519934684edd561f1f66422c31a02d3091",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-annual-registration",
+      "series_title": "Enregistrements annuels de produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2022",
+      "title": "DZ-REG-2022",
+      "sheets": {
+        "2022": {
+          "role": "registration_activity",
+          "header_row": 12,
+          "expected_record_like_rows": 180,
+          "audited_last_nonempty_row": 192,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        }
+      }
+    },
+    "algeria/registrations_by_year/DZ-REG-2023.xlsx": {
+      "sha256": "b415ce87781aa25692890424bead094b83c6d39d89e39705062bb24b8dcd0833",
+      "bytes": 98189,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-80fa11a7ed179d841ea8a560c840518e56fe0873bcaf1a3f81bd587e60f9dc29",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-annual-registration",
+      "series_title": "Enregistrements annuels de produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2023",
+      "title": "DZ-REG-2023",
+      "sheets": {
+        "2023": {
+          "role": "registration_activity",
+          "header_row": 11,
+          "expected_record_like_rows": 319,
+          "audited_last_nonempty_row": 330,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        }
+      }
+    },
+    "algeria/registrations_by_year/DZ-REG-2024.xlsx": {
+      "sha256": "be572912fe59bed89eddbba3bf917c0659618070aa0684f0683789dd7e3f66a7",
+      "bytes": 94550,
+      "pilot_role": null,
+      "candidate_id": "MQ-V2-f6e0c1edbb9ab7341e7c29fbfdd2c632bd05504f4fe8bcc5880b3929eae19aaf",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-annual-registration",
+      "series_title": "Enregistrements annuels de produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2024",
+      "title": "DZ-REG-2024",
+      "sheets": {
+        "2024": {
+          "role": "registration_activity",
+          "header_row": 11,
+          "expected_record_like_rows": 281,
+          "audited_last_nonempty_row": 292,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        }
+      }
+    },
+    "algeria/registrations_by_year/DZ-REG-2025.xlsx": {
+      "sha256": "42d76df34e628f96211139cd2e17bb20e1ea40494fb798acece66353137e1c90",
+      "bytes": 87872,
+      "pilot_role": "annual_2025_registration_activity",
+      "candidate_id": "MQ-V2-72a7f47a8cef055cf31aa226a0aa6620b26b0b2869c570fdf9a9c100b5f8affe",
+      "issuer": {
+        "country": "DZ",
+        "homepage": "https://www.miph.gov.dz/fr/",
+        "key": "miph-dz",
+        "kind": "government",
+        "name": "Ministère de l’Industrie Pharmaceutique"
+      },
+      "series_key": "dz-pharma-annual-registration",
+      "series_title": "Enregistrements annuels de produits pharmaceutiques",
+      "language": "fr",
+      "edition": "2025",
+      "title": "DZ-REG-2025",
+      "sheets": {
+        "2025": {
+          "role": "registration_activity",
+          "header_row": 11,
+          "expected_record_like_rows": 229,
+          "audited_last_nonempty_row": 240,
+          "relationships": [
+            [
+              "candidate association only",
+              "algeria/nomenclature/DZ-NOM-2026-10.xlsx",
+              "Nomenclature Octobre 2026"
+            ]
+          ],
+          "layout": "layout_3"
+        }
+      }
+    }
+  },
+  "layouts": {
+    "layout_1": {
+      "B": [
+        "CODE",
+        "dci_code"
+      ],
+      "C": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "D": [
+        "FORME",
+        "form"
+      ],
+      "E": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "F": [
+        "COND",
+        "packaging"
+      ],
+      "G": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ]
+    },
+    "layout_2": {
+      "A": [
+        "CODE",
+        "dci_code"
+      ],
+      "B": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "C": [
+        "FORME",
+        "form"
+      ],
+      "D": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "E": [
+        "COND",
+        "packaging"
+      ],
+      "F": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ]
+    },
+    "layout_3": {
+      "A": [
+        "N°",
+        null
+      ],
+      "B": [
+        "N°ENREGISTREMENT",
+        "registration_number"
+      ],
+      "C": [
+        "CODE",
+        "dci_code"
+      ],
+      "D": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "E": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ],
+      "F": [
+        "FORME",
+        "form"
+      ],
+      "G": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "H": [
+        "CONDITIONNEMENT",
+        "packaging"
+      ],
+      "I": [
+        "LISTE",
+        null
+      ],
+      "J": [
+        "P1",
+        null
+      ],
+      "K": [
+        "P2",
+        null
+      ],
+      "L": [
+        "OBS",
+        null
+      ],
+      "M": [
+        "LABORATOIRES DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "registration_holder"
+      ],
+      "N": [
+        "PAYS DU LABORATOIRE DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "holder_country"
+      ],
+      "O": [
+        "DATE D'ENREGISTREMENT INITIAL",
+        "initial_registration_on"
+      ],
+      "P": [
+        "DATE D'ENREGISTREMENT  FINAL",
+        "final_registration_on"
+      ],
+      "Q": [
+        "TYPE",
+        null
+      ],
+      "R": [
+        "STATUT",
+        "status_raw"
+      ],
+      "S": [
+        "DUREE DE STABILITE",
+        null
+      ]
+    },
+    "layout_4": {
+      "A": [
+        "N°",
+        null
+      ],
+      "B": [
+        "N°ENREGISTREMENT",
+        "registration_number"
+      ],
+      "C": [
+        "CODE",
+        "dci_code"
+      ],
+      "D": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "E": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ],
+      "F": [
+        "FORME",
+        "form"
+      ],
+      "G": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "H": [
+        "CONDITIONNEMENT",
+        "packaging"
+      ],
+      "I": [
+        "LISTE",
+        null
+      ],
+      "J": [
+        "P1",
+        null
+      ],
+      "K": [
+        "P2",
+        null
+      ],
+      "L": [
+        "OBS",
+        null
+      ],
+      "M": [
+        "LABORATOIRES DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "registration_holder"
+      ],
+      "N": [
+        "PAYS DU LABORATOIRE DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "holder_country"
+      ],
+      "O": [
+        "DATE D'ENREGISTREMENT INITIAL",
+        "initial_registration_on"
+      ],
+      "P": [
+        "DATE D'ENREGISTREMENT  FINAL",
+        "final_registration_on"
+      ],
+      "Q": [
+        "TYPE",
+        null
+      ],
+      "R": [
+        "STATUT",
+        "status_raw"
+      ]
+    },
+    "layout_5": {
+      "A": [
+        "N°",
+        null
+      ],
+      "B": [
+        "N°ENREGISTREMENT",
+        "registration_number"
+      ],
+      "C": [
+        "CODE",
+        "dci_code"
+      ],
+      "D": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "E": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ],
+      "F": [
+        "FORME",
+        "form"
+      ],
+      "G": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "H": [
+        "CONDITIONNEMENT",
+        "packaging"
+      ],
+      "I": [
+        "LISTE",
+        null
+      ],
+      "J": [
+        "P1",
+        null
+      ],
+      "K": [
+        "P2",
+        null
+      ],
+      "L": [
+        "LABORATOIRES DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "registration_holder"
+      ],
+      "M": [
+        "PAYS DU LABORATOIRE DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "holder_country"
+      ],
+      "N": [
+        "DATE D'ENREGISTREMENT INITIAL",
+        "initial_registration_on"
+      ],
+      "O": [
+        "TYPE",
+        null
+      ],
+      "P": [
+        "STATUT",
+        "status_raw"
+      ],
+      "Q": [
+        "DATE DE RETRAIT",
+        "event_on"
+      ],
+      "R": [
+        "MOTIF DE RETRAIT",
+        null
+      ]
+    },
+    "layout_6": {
+      "A": [
+        "N°",
+        null
+      ],
+      "B": [
+        "N°ENREGISTREMENT",
+        "registration_number"
+      ],
+      "C": [
+        "CODE",
+        "dci_code"
+      ],
+      "D": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "E": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ],
+      "F": [
+        "FORME",
+        "form"
+      ],
+      "G": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "H": [
+        "COND",
+        "packaging"
+      ],
+      "I": [
+        "LISTE",
+        null
+      ],
+      "J": [
+        "P1",
+        null
+      ],
+      "K": [
+        "P2",
+        null
+      ],
+      "L": [
+        "OBS",
+        null
+      ],
+      "M": [
+        "LABORATOIRES DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "registration_holder"
+      ],
+      "N": [
+        "PAYS DU LABORATOIRE DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "holder_country"
+      ],
+      "O": [
+        "DATE D'ENREGISTREMENT INITIAL",
+        "initial_registration_on"
+      ],
+      "P": [
+        "DATE D'ENREGISTREMENT  FINAL",
+        "final_registration_on"
+      ],
+      "Q": [
+        "TYPE",
+        null
+      ],
+      "R": [
+        "STATUT",
+        "status_raw"
+      ]
+    },
+    "layout_7": {
+      "A": [
+        "N°",
+        null
+      ],
+      "B": [
+        "N°ENREGISTREMENT",
+        "registration_number"
+      ],
+      "C": [
+        "CODE",
+        "dci_code"
+      ],
+      "D": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "E": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ],
+      "F": [
+        "FORME",
+        "form"
+      ],
+      "G": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "H": [
+        "COND",
+        "packaging"
+      ],
+      "I": [
+        "LISTE",
+        null
+      ],
+      "J": [
+        "P1",
+        null
+      ],
+      "K": [
+        "P2",
+        null
+      ],
+      "L": [
+        "LABORATOIRES DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "registration_holder"
+      ],
+      "M": [
+        "PAYS DU LABORATOIRE DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "holder_country"
+      ],
+      "N": [
+        "DATE D'ENREGISTREMENT INITIAL",
+        "initial_registration_on"
+      ],
+      "O": [
+        "TYPE",
+        null
+      ],
+      "P": [
+        "STATUT",
+        "status_raw"
+      ],
+      "Q": [
+        "DATE DE RETRAIT",
+        "event_on"
+      ],
+      "R": [
+        "MOTIF DE RETRAIT",
+        null
+      ]
+    },
+    "layout_8": {
+      "A": [
+        "N",
+        null
+      ],
+      "B": [
+        "N°ENREGISTREMENT",
+        "registration_number"
+      ],
+      "C": [
+        "CODE",
+        "dci_code"
+      ],
+      "D": [
+        "DENOMINATION COMMUNE INTERNATIONALE",
+        "dci_name"
+      ],
+      "E": [
+        "NOM DE MARQUE",
+        "brand_name"
+      ],
+      "F": [
+        "FORME",
+        "form"
+      ],
+      "G": [
+        "DOSAGE",
+        "strength_original"
+      ],
+      "H": [
+        "CONDITIONNEMENT",
+        "packaging"
+      ],
+      "I": [
+        "LISTE",
+        null
+      ],
+      "J": [
+        "P1",
+        null
+      ],
+      "K": [
+        "P2",
+        null
+      ],
+      "L": [
+        "OBS",
+        null
+      ],
+      "M": [
+        "LABORATOIRES DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "registration_holder"
+      ],
+      "N": [
+        "PAYS DU LABORATOIRE DETENTEUR DE LA DECISION D'ENREGISTREMENT",
+        "holder_country"
+      ],
+      "O": [
+        "DATE D'ENREGISTREMENT INITIAL",
+        "initial_registration_on"
+      ],
+      "P": [
+        "DATE D'ENREGISTREMENT  FINAL",
+        "final_registration_on"
+      ],
+      "Q": [
+        "TYPE",
+        null
+      ],
+      "R": [
+        "STATUT",
+        "status_raw"
+      ],
+      "S": [
+        "DUREE DE STABILITE",
+        null
+      ]
+    }
+  }
+}

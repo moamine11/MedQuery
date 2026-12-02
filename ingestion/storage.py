@@ -1012,8 +1012,11 @@ def research_retrieve(
     return list(grouped.values())
 
 
-def add_command(commands):
-    command = commands.add_parser("load", help="Load validated extraction, chunk, and embedding outputs into PostgreSQL.")
+def add_command(commands, *, name="load"):
+    help_text = "Load validated extraction, chunk, and embedding outputs into PostgreSQL."
+    if name == "load-v2":
+        help_text = "Load validated outputs through the isolated V2 writer connection."
+    command = commands.add_parser(name, help=help_text)
     command.add_argument("--manifest", type=Path, required=True, help="Executable extraction selection manifest JSON.")
     command.add_argument("--inventory", type=Path, action="append", default=[],
                          help="Optional validated inventory.jsonl override (defaults to manifest inventories).")
@@ -1028,8 +1031,10 @@ def add_command(commands):
     return command
 
 
-def main(args):
-    with connect() as conn:
+def main(args, *, connection_factory=None):
+    if connection_factory is None:
+        connection_factory = connect
+    with connection_factory() as conn:
         with conn.transaction(force_rollback=args.dry_run):
             summary = load_pipeline_outputs(
                 conn,

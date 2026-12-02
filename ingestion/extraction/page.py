@@ -7,7 +7,7 @@ from xml.etree.ElementTree import ParseError
 from experiments.extraction.engines import area, overlap, rect_union
 
 from . import CONTRACT_VERSION
-from .layout import (comparable_geometry, dominant_direction, engine_lines, gutters, line_kind,
+from .layout import (TABLE_CAPTION, comparable_geometry, dominant_direction, engine_lines, gutters, line_kind,
                      native_lines, order_lines, printed_label)
 from .quality import arabic_quality, assess_block, relative_disagreement, scope_issue
 from .routing import choose_page, inspect_page, layout_needed, region_proposals, script_counts
@@ -141,10 +141,18 @@ def process_page(engine, context):
         attempt("native_tables", lang)
 
     regions = [] if route in {"blank", "decorative", "low_detail", "suspect_overlay"} else region_proposals(page, features, lines, profile)
+    structure_lines = lines
+    if route == "weak_native" and not features["table_captions"] and candidates.get("tesseract"):
+        ocr_lines = engine_lines(candidates["tesseract"])
+        ocr_table_captions = [line["bbox"] for line in ocr_lines if TABLE_CAPTION.match(line["text"])]
+        if ocr_table_captions:
+            features["table_captions"] = ocr_table_captions
+            structure_lines = ocr_lines
     need_layout = layout_needed(features, candidates.get("native_tables", {}).get("tables"), route)
     # An image-only scan with convincing text-like detail gets OCR first. A
     # low-panel ordinary scan does not need a layout model just for being a scan.
-    need_layout &= bool(native["lines"] or regions or features["grid"] or features["vector_panels"] >= 9)
+    need_layout &= bool(native["lines"] or regions or features["grid"] or features["table_captions"]
+                        or features["vector_panels"] >= 9)
     if need_layout and route not in {"blank", "decorative", "low_detail"} and profile["docling_enabled"]:
         if engine.tools.get("docling"):
             attempt("docling", lang)
@@ -165,7 +173,7 @@ def process_page(engine, context):
     cuts = features["gutters"] if len(features["gutters"]) > len(selected_boxes) else selected_boxes
     selected_lines, ambiguous = order_lines(selected_lines, cuts, rtl)
 
-    tables = build_tables(candidates, features, lines, page_id)
+    tables = build_tables(candidates, features, structure_lines, page_id)
     figures = build_figures(candidates, features, lines, regions, page_id)
     for structure in tables + figures:
         structure["source_anchor"] = {"physical_page": record["physical_page"], "bbox": structure["bbox"],

@@ -13,7 +13,7 @@ LIST = re.compile(r"^\s*(?:[•▪◦●*]|[-–]\s|\(?[\d٠-٩]+[.)]\s|[a-zA-Z]
 TABLE_CAPTION = re.compile(r"^\s*(?:table(?:au)?\s+(?:\d+(?:\.\d+)*|[IVX]+)(?=[\s.:—–-]|$)|الجدول(?=[\s\d]))", re.I)
 FIGURE_CAPTION = re.compile(r"^\s*(?:fig(?:ure|ura)?\.?\s*\d+|(?:algorithme|flowchart)\s*[:\d]|الشكل(?=[\s\d])|خوارزمية\s*[:\d])", re.I)
 FOOTNOTE = re.compile(r"^\s*(?:[*†‡§]|[a-z]\)\s|[⁎¹²³⁴⁵⁶⁷⁸⁹])")
-PRINT_LABEL = re.compile(r"(?:[A-Z]{1,4}[-–])?\d{1,4}|[ivxlcdmIVXLCDM]{1,8}")
+PRINT_LABEL = re.compile(r"(?:[A-Z]{1,4}[-–]|(?i:page)\s+)?\d{1,4}|[ivxlcdmIVXLCDM]{1,8}")
 
 
 def valid_box(box):

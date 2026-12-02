@@ -1,0 +1,25 @@
+{
+  "registry": {
+    "edition": "2026-10",
+    "series": "registry",
+    "sheets": {
+      "Nomenclature synthétique": [13, "main_registry", "2026-10-31"],
+      "Suspension fictive": [13, "temporary_suspension", "2026-10-31"],
+      "Non-renouvelés ": [12, "non_renewal", null],
+      "Retraits fictifs": [11, "withdrawal", "2026-10-31"]
+    }
+  },
+  "historical": {
+    "edition": "2026-08",
+    "series": "registry",
+    "sheets": {"Nomenclature août": [16, "main_registry", "2026-08-31"]}
+  },
+  "availability": {
+    "edition": "2022-08",
+    "series": "observatory",
+    "sheets": {
+      "Liste Globale": [11, "availability_observation", null],
+      "Spécialité ": [1, "availability_observation", null]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "workers": 3,
+  "worker_memory_mib": 3072,
+  "memory_budget_mib": 12288,
+  "ocr_workers": 1,
+  "ocr_languages": {"en": "eng", "fr": "fra+eng", "ar": "ara+eng", "es": "spa+eng", "mixed": "fra+ara+eng", "und": "eng+fra"},
+  "optional_timeout_seconds": 60
+}

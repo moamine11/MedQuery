@@ -457,6 +457,16 @@ def select_from_manifest(manifest_path, documents, page_filters, *, root=ROOT):
         else:
             pages = set(range(1, count + 1))
 
+        if manifest.get("v2_scope") == "private_local_sample_only":
+            reviewed = item.get("v2_sample_pages")
+            if (not isinstance(reviewed, list) or not reviewed or len(set(reviewed)) != len(reviewed)
+                    or any(type(page) is not int or not 1 <= page <= count for page in reviewed)
+                    or len(reviewed) >= count):
+                raise ValueError(f"Invalid reviewed V2 sample pages: {key}")
+            if filters and not pages.issubset(reviewed):
+                raise ValueError(f"Requested pages exceed the reviewed V2 sample: {key}")
+            pages = pages if filters else set(reviewed)
+
         asset_parts(item["asset_path"])
         raw_root = root_overrides.get(item["collection"], item["collection_root"])
         col_root = Path(raw_root)
