@@ -108,15 +108,16 @@
         "unknown"
       ]
     },
-    "authority": {
-      "enum": [
-        "official_national",
-        "international_reference",
-        "contextual",
-        "educational",
-        "unknown"
-      ]
-    },
+  "authority": {
+    "enum": [
+      "official_national",
+      "international_reference",
+      "contextual",
+      "educational",
+      "unknown",
+      "national_professional_society"
+    ]
+  },
     "identity_key": {
       "$ref": "#/$defs/text"
     },
@@ -469,13 +470,96 @@
     "processing_restriction": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["code", "scope", "basis", "locator"],
+      "required": [
+        "code",
+        "scope",
+        "basis",
+        "locator"
+      ],
       "properties": {
-        "code": { "enum": ["access_control", "clinical_safety", "clinical_currency", "confidentiality",
-          "concrete_processing_restriction", "relevance", "scientific_reliability", "technical_integrity"] },
-        "scope": { "const": "INTERNAL_NON_COMMERCIAL_ACADEMIC_RESEARCH" },
-        "basis": { "$ref": "#/$defs/text" },
-        "locator": { "$ref": "#/$defs/text" }
+        "code": {
+          "enum": [
+            "access_control",
+            "clinical_safety",
+            "clinical_currency",
+            "confidentiality",
+            "concrete_processing_restriction",
+            "relevance",
+            "scientific_reliability",
+            "technical_integrity"
+          ]
+        },
+        "scope": {
+          "const": "INTERNAL_NON_COMMERCIAL_ACADEMIC_RESEARCH"
+        },
+        "basis": {
+          "$ref": "#/$defs/text"
+        },
+        "locator": {
+          "$ref": "#/$defs/text"
+        },
+        "category": {
+          "$ref": "#/$defs/text"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "quote",
+            "source_locator",
+            "provenance"
+          ],
+          "properties": {
+            "quote": {
+              "$ref": "#/$defs/text"
+            },
+            "source_locator": {
+              "$ref": "#/$defs/text"
+            },
+            "provenance": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "affected_asset": {
+          "$ref": "#/$defs/text"
+        },
+        "affected_operations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "all_internal_processing",
+              "inspection",
+              "extraction",
+              "ocr",
+              "normalization",
+              "segmentation",
+              "indexing",
+              "embedding",
+              "internal_rag",
+              "training",
+              "evaluation"
+            ]
+          }
+        },
+        "applicability": {
+          "enum": [
+            "confirmed",
+            "unresolved",
+            "not_applicable"
+          ]
+        },
+        "review_status": {
+          "enum": [
+            "verified",
+            "unverified",
+            "disputed"
+          ]
+        },
+        "adjudication": {
+          "type": "object"
+        }
       }
     },
     "academic_authorization": {

@@ -33,7 +33,7 @@ class AcademicPolicyTests(unittest.TestCase):
             "document_id": identifier, "relative_path": identifier + ".pdf",
             "title": "Clinical guidance", "role": "clinical_guideline", "language": "en",
             "issuing_organization": "National Institute for Health and Care Excellence",
-            "reuse_status": "unknown", "rag_review_state": "permission_required",
+            "reuse_status": "unknown", "rag_review_state": "permission_required", "origin": "owner_supplied",
         }
         row.update(overrides)
         asset = tg_asset(row, "primary", [])
@@ -106,7 +106,7 @@ class AcademicPolicyTests(unittest.TestCase):
         self.assertIn("superseded_current_lane", reasons["older"])
         self.assertIn("outside_medical_scope", reasons["unrelated"])
         self.assertIn("invalid_pdf_signature", reasons["corrupt"])
-        self.assertIn("permission_restricted_or_prohibited", reasons["MQ-TG-NICE-TEST"])
+        self.assertIn("restriction_applicability_review", reasons["MQ-TG-NICE-TEST"])
         self.assertEqual(restricted[0]["metadata"]["assets"][0]["reuse"]["use_status"], "restricted")
 
     def test_validator_detects_license_only_restriction_and_reports_corrupt_bytes(self):
@@ -128,7 +128,9 @@ class AcademicPolicyTests(unittest.TestCase):
             with self.subTest(note=note):
                 entry, row = self.candidate(f"NEW-{i}", license=note)
                 entry["metadata"]["intake_review"] = "hold"
-                row.update(technical_extraction_eligible=False, exclusion_or_hold_reason=note)
+                entry["metadata"]["intake_review_reason"] = "licensing_provenance"
+                row.update(technical_extraction_eligible=False, exclusion_or_hold_reason=note,
+                           exclusion_codes=["licensing_provenance"], exclusion_category="licensing_provenance")
                 self.assertEqual(len(self.build([(entry, row)])["eligible_assets"]), 1)
                 self.assertEqual(len(select(self.inventory, None, [f"NEW-{i}"], [])[0]), 1)
                 self.assertEqual(len(select_from_manifest(self.manifest_path, [], [])[0]), 1)
@@ -163,7 +165,7 @@ class AcademicPolicyTests(unittest.TestCase):
         entry, row = self.candidate(issuing_organization="Uncatalogued editorial consortium")
         record = entry["metadata"]
         record.update(issuer={"name": "Uncatalogued editorial consortium", "kind": "academic"},
-                      authority="international_reference", intake_review="hold")
+                      authority="international_reference", intake_review="hold", intake_review_reason="licensing_provenance")
         asset = record["assets"][0]
         for index in range(32):
             description = "".join(rng.choices(string.ascii_letters + "  /.,!©", k=index + 10))
@@ -184,7 +186,9 @@ class AcademicPolicyTests(unittest.TestCase):
         entry["metadata"]["intake_review"] = "hold"
         entry["metadata"]["assets"][0].pop("adapter_context")
         manifest = self.build([(entry, row)])
-        self.assertIn("legacy_hold_needs_classification", manifest["eligible_assets"][0]["academic_policy_advisories"])
+        self.assertEqual(manifest["eligible_assets"], [])
+        self.assertIn("intake_hold_needs_reconciliation", manifest["excluded_assets"][0]["exclusion_reasons"])
+        entry["metadata"]["intake_review"] = "pending"
         for code in ("clinical_safety", "clinical_currency", "confidentiality",
                      "technical_integrity", "relevance", "access_control"):
             restriction = documented_restriction(code, f"Reviewer verified the {code} issue at the cited location.",

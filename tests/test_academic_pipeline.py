@@ -68,6 +68,7 @@ class AcademicPipelineTests(unittest.TestCase):
                     "record_id": record_id, "collection": collection, "asset_path": name, "asset_role": "primary",
                     "technical_extraction_eligible": False,
                     "exclusion_or_hold_reason": "The imprint database has no reuse entry for this edition.",
+                    "exclusion_codes": ["licensing_provenance"], "exclusion_category": "licensing_provenance",
                     **observed,
                 }],
             }))

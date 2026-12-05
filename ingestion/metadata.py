@@ -10,7 +10,7 @@ import langcodes
 import pycountry
 from jsonschema import Draft202012Validator, FormatChecker
 
-from .academic_policy import asset_authorization, confirmed_authorization, node_restrictions, valid_restriction
+from .academic_policy import asset_authorization, confirmed_authorization, node_restrictions, restriction_state, valid_restriction
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "docs/ingestion/metadata.schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -62,6 +62,8 @@ def classify(record):
     if doc_type in CLINICAL_TYPES:
         if authority == "official_national" and issuer.get("country") == "DZ" and issuer["kind"] in {"government", "public_agency"}:
             return "official_algerian_clinical_candidate"
+        if authority == "national_professional_society" and issuer.get("country") == "DZ" and issuer["kind"] == "professional_body":
+            return "national_professional_clinical_candidate"
         if authority == "international_reference" and issuer["kind"] != "unknown":
             return "international_clinical_candidate"
     return "unresolved"
@@ -126,12 +128,14 @@ def validate(raw):
                     issue("missing_permission_evidence", f"{prefix}reuse/{status}",
                           "An allowed claim requires publisher permission evidence.")
         restrictions = node_restrictions(node)
-        if restrictions:
+        if restrictions or "original_csv_row" in node.get("adapter_context", {}):
             node["processing_restrictions"] = restrictions
         for index, restriction in enumerate(restrictions):
-            if not valid_restriction(restriction):
-                issue("invalid_processing_restriction", f"{prefix}processing_restrictions/{index}",
-                      "A restriction requires an applicable scope, specific basis and evidence locator.")
+            state, reason = restriction_state(restriction)
+            if state == "invalid":
+                issue("invalid_processing_restriction", f"{prefix}processing_restrictions/{index}", reason)
+            elif state == "unresolved":
+                issue("restriction_applicability_review", f"{prefix}processing_restrictions/{index}", reason, "warning")
         authorization = asset_authorization(record, node)
         if confirmed_authorization(authorization) and reuse["use_status"] in {"restricted", "prohibited"}:
             if not any(valid_restriction(item) for item in restrictions):

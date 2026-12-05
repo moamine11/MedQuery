@@ -308,7 +308,7 @@ class AuditDefectRegressionTests(unittest.TestCase):
         }
         revision.apply_academic_policy(row_dyn)
         self.assertEqual(row_dyn["disposition"], revision.RESTRICTED)
-        self.assertIn("NICE approval", row_dyn["decision"])
+        self.assertIn("restriction_materialization_required", row_dyn["decision"])
 
         # 3.1b: Explicit null or empty processing_restrictions must not crash
         row_null = {
@@ -416,7 +416,10 @@ class AuditDefectRegressionTests(unittest.TestCase):
                 "academic_authorization": dict(OWNER_DECLARATION),
                 "reuse": {"use_status": "unknown"},
                 "processing_restrictions": [
-                    documented_restriction("concrete_processing_restriction", "No AI processing", "page=1")
+                    documented_restriction("concrete_processing_restriction", "No AI processing", "page=1",
+                        category="ai_tdm_reservation", evidence={"quote": "No AI processing", "source_locator": "page=1", "provenance": "synthetic fixture"},
+                        affected_asset="fixture.pdf", affected_operations=["all_internal_processing"],
+                        applicability="confirmed", review_status="verified")
                 ],
             },
             batch_authorization=dict(OWNER_DECLARATION),
@@ -453,7 +456,7 @@ class AuditDefectRegressionTests(unittest.TestCase):
             (out_of_scope, owner, owner, "unknown", "unknown", False, False, "asset_out_of_scope_blocks_all"),
             (malformed_int, owner, None, "unknown", "unknown", False, False, "malformed_int_blocks"),
             (malformed_str, owner, None, "unknown", "unknown", False, False, "malformed_str_blocks"),
-            ("ABSENT", "ABSENT", owner, "restricted", "unknown", False, False, "batch_does_not_override_asset_restricted_status"),
+            ("ABSENT", "ABSENT", owner, "restricted", "unknown", False, True, "batch_authorization_overrides_descriptive_restricted_status"),
             ("ABSENT", "ABSENT", auth_ref, "unknown", "unknown", False, True, "valid_batch_reference"),
             (owner, "ABSENT", None, "unknown", "unknown", True, False, "version_restriction_blocks_asset_auth"),
         ]
