@@ -240,7 +240,8 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(by_id["ESC-1"]["metadata"]["issuer"]["kind"], "professional_body")
         self.assertEqual(by_id["ESC-1"]["classification"], "international_clinical_candidate")
         self.assertEqual(by_id["SAP-1"]["metadata"]["issuer"]["kind"], "professional_body")
-        self.assertEqual(by_id["SAP-1"]["classification"], "unresolved")
+        # Algerian professional societies classify distinctly from ministry official_national and unresolved issuers.
+        self.assertEqual(by_id["SAP-1"]["classification"], "national_professional_clinical_candidate")
         self.assertEqual(by_id["CREAK-1"]["classification"], "unresolved")
 
     def test_cross_collection_exact_duplicate_reconciliation(self):

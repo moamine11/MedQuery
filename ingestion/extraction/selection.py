@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 
+from ingestion.academic_policy import asset_authorization, manifest_processing_decision, processing_decision
 from ingestion.intake import asset_parts
 from ingestion.metadata import validate
 
@@ -31,13 +32,15 @@ class Asset:
     document_use: str
     asset_use: str
     selected_pages: tuple[int, ...]
+    policy_advisories: tuple[str, ...] = ()
 
     def context(self, number):
         return {"asset_key": self.key, "record_id": self.record_id, "asset_sha256": self.sha256,
                 "source_path": self.path, "physical_page": number, "language": self.language,
                 "asset_role": self.role, "attachment_type": self.attachment,
                 "revision_key": self.revision_key, "acquisition_url": self.acquisition_url,
-                "document_use_status": self.document_use, "asset_use_status": self.asset_use}
+                "document_use_status": self.document_use, "asset_use_status": self.asset_use,
+                **({"academic_policy_advisories": list(self.policy_advisories)} if self.policy_advisories else {})}
 
 
 def page_numbers(value, upper):
@@ -67,11 +70,15 @@ def select(inventory, pilot, documents, page_filters):
     pilot_ids = {row["asset_id"] for row in pilot_rows.values()}
     requested = set(documents)
     matches, filter_matches, pilot_matches, seen_keys = set(), set(), set(), set()
+    seen_shas = set()
     assets, excluded = [], []
     with inventory.open(encoding="utf-8") as stream:
         inventory_rows = [json.loads(line) for line in stream if line.strip()]
-    if len({row.get("collection") for row in inventory_rows}) != 1:
+    collections = {row.get("collection") for row in inventory_rows}
+    if len(collections) != 1:
         raise ValueError("Use one validated collection inventory")
+    collection, = collections
+    indexed, sha_holds, _ = _inventory_index({collection: inventory_rows})
     for entry in inventory_rows:
         raw = entry.get("metadata") or entry.get("original_metadata") or {}
         record_id = raw.get("record_id")
@@ -89,16 +96,9 @@ def select(inventory, pilot, documents, page_filters):
                 pilot_matches.add(path)
             targets.append((asset, row, aliases))
 
-        if not targets:
-            continue
-        if entry.get("validation_state") == "valid":
-            metadata, issues = validate(raw)
-            if any(i["severity"] == "error" for i in issues):
-                raise ValueError(f"Validated inventory entry no longer passes metadata validation: {record_id}")
-        else:
-            metadata = raw
         for asset, row, aliases in targets:
             path = asset["path"]
+            item = indexed[(collection, record_id, path)]
             key = row["asset_id"] if row else record_id if asset.get("role") == "primary" else (
                 record_id + "@" + fingerprint(path)[:12]
             )
@@ -116,16 +116,17 @@ def select(inventory, pilot, documents, page_filters):
             filter_matches.update(i for i, _ in filters)
             if page_filters and not filters:
                 continue
-            observed = entry.get("observations", {}).get(path, {})
-            doc_use = metadata.get("reuse", {}).get("use_status", "unknown")
-            asset_use = asset.get("reuse", {}).get("use_status", "unknown")
-            if entry.get("validation_state") != "valid" or metadata.get("intake_review") == "hold" or (
-                {"restricted", "prohibited"} & {doc_use, asset_use}
-            ):
-                excluded.append({"asset_key": key, "record_id": record_id, "asset_sha256": observed.get("sha256"),
-                                 "path": path, "reason": "inventory_hold_invalid_or_permission_denied"})
-                continue
+            observed = item["observed"]
             size, count, sha = (observed.get(k) for k in ("bytes", "pages", "sha256"))
+            reasons = list(item["hold_reasons"])
+            if entry.get("classification") == "unresolved":
+                reasons.append("unresolved_classification")
+            if not reasons and sha and sha in sha_holds:
+                reasons.append("duplicate_circumvents_hold")
+            if reasons:
+                excluded.append({"asset_key": key, "record_id": record_id, "asset_sha256": sha,
+                                 "path": path, "reason": "|".join(reasons)})
+                continue
             if type(size) is not int or size < 1 or type(count) is not int or count < 1 or (
                 not isinstance(sha, str) or not re.fullmatch("[a-f0-9]{64}", sha)
             ):
@@ -137,6 +138,11 @@ def select(inventory, pilot, documents, page_filters):
                 record_id, sha, size, count
             ):
                 raise ValueError(f"Pilot does not match the validated inventory: {key}")
+            if sha in seen_shas:
+                excluded.append({"asset_key": key, "record_id": record_id, "asset_sha256": sha,
+                                 "path": path, "reason": "duplicate_sha256"})
+                continue
+            seen_shas.add(sha)
             pages = set()
             if filters:
                 for _, spec in filters:
@@ -145,10 +151,10 @@ def select(inventory, pilot, documents, page_filters):
                 pages = page_numbers(row["sample_physical_pages"], count)
             else:
                 pages = set(range(1, count + 1))
-            assets.append(Asset(record_id, key, path, sha, size, count, metadata["language"],
-                                asset["role"], asset.get("attachment_type"), entry.get("revision_key"),
-                                asset.get("acquisition", {}).get("resolved_url"),
-                                doc_use, asset_use, tuple(sorted(pages))))
+            assets.append(Asset(record_id, key, path, sha, size, count, item["language"],
+                                item["role"], item["attachment_type"], item["revision_key"],
+                                item["acquisition_url"], item["document_use_status"], item["asset_use_status"],
+                                tuple(sorted(pages)), item["decision"].advisories))
     if requested - matches:
         raise ValueError(f"Unknown or out-of-pilot document IDs: {sorted(requested - matches)}")
     if pilot and not requested and set(pilot_rows) - pilot_matches:
@@ -175,15 +181,15 @@ def _asset_key(record_id, asset):
     return record_id if asset.get("role") == "primary" else f"{record_id}@{fingerprint(asset['path'])[:12]}"
 
 
-def _inventory_index(inventories_by_collection):
+def _inventory_index(rows_by_collection, *, batch_authorization=None):
     """Index inventory entries and identify every SHA-256 touched by a hold, invalid state, or restriction."""
     entries = {}
     sha_holds = defaultdict(list)
     sha_categories = defaultdict(set)
-    for collection, inv_path in sorted(inventories_by_collection.items()):
-        for entry in read_jsonl(inv_path):
+    for collection, rows in sorted(rows_by_collection.items()):
+        for entry in rows:
             if entry.get("collection") != collection:
-                raise ValueError(f"Inventory {inv_path} collection mismatch: expected {collection}")
+                raise ValueError(f"Inventory collection mismatch: expected {collection}")
             raw = entry.get("metadata") or entry.get("original_metadata") or {}
             record_id = raw.get("record_id")
             if entry.get("validation_state") == "valid":
@@ -203,13 +209,16 @@ def _inventory_index(inventories_by_collection):
                 obs = entry.get("observations", {}).get(path, {})
                 sha = obs.get("sha256", "")
                 asset_use = asset.get("reuse", {}).get("use_status", "unknown")
-                hold_reasons = []
+                decision = processing_decision(
+                    metadata,
+                    asset,
+                    legacy_reason=metadata.get("adapter_context", {}).get("hold_reason"),
+                    batch_authorization=batch_authorization,
+                )
+                hold_reasons = list(decision.hold_reasons)
                 if entry.get("validation_state") != "valid":
                     hold_reasons.append("invalid_record")
-                if intake_review == "hold":
-                    hold_reasons.append("intake_review_hold")
-                if {"restricted", "prohibited"} & {doc_use, asset_use}:
-                    hold_reasons.append("permission_restricted_or_prohibited")
+                hold_reasons = list(dict.fromkeys(hold_reasons))
                 if sha:
                     sha_categories[sha].add(collection)
                     if hold_reasons:
@@ -233,6 +242,12 @@ def _inventory_index(inventories_by_collection):
                     "intake_review": intake_review,
                     "document_use_status": doc_use,
                     "asset_use_status": asset_use,
+                    "academic_authorization": asset_authorization(metadata, asset),
+                    "academic_review": metadata.get("academic_review"),
+                    "primary_adapter_context": asset.get("adapter_context"),
+                    "processing_restrictions": [*(metadata.get("processing_restrictions") or []),
+                                                *(asset.get("processing_restrictions") or [])],
+                    "decision": decision,
                     "hold_reasons": hold_reasons,
                     "observed": obs,
                     "primary_asset_key": primary_key,
@@ -244,7 +259,11 @@ def _inventory_index(inventories_by_collection):
 def build_selection_manifest(plan_path, inventories_by_collection, *, root=ROOT):
     """Combine the unified ingestion plan with extraction eligibility rules into an executable manifest."""
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
-    entries, sha_holds, sha_categories = _inventory_index(inventories_by_collection)
+    batch_auth = plan.get("academic_authorization")
+    entries, sha_holds, sha_categories = _inventory_index(
+        {collection: read_jsonl(path) for collection, path in inventories_by_collection.items()},
+        batch_authorization=batch_auth,
+    )
     roots = dict(plan.get("collection_roots", {}))
     eligible, excluded = [], []
     seen_shas = set()
@@ -262,13 +281,43 @@ def build_selection_manifest(plan_path, inventories_by_collection, *, root=ROOT)
             | ({col} if not row.get("record_id", "").startswith("EXCLUDED:") else set())
         )
         reasons = []
-        if not row.get("technical_extraction_eligible"):
-            reasons.append(row.get("exclusion_or_hold_reason") or row.get("v1_scope_bucket") or "plan_ineligible")
-        if row.get("v1_scope_bucket") == "held_or_unresolved" or row.get("phase2_classification") == "unresolved":
+        plan_ineligible = not row.get("technical_extraction_eligible")
+        plan_reason = row.get("exclusion_or_hold_reason") or row.get("v1_scope_bucket") or "plan_ineligible"
+        row_has_auth = "academic_authorization" in row and row.get("academic_authorization") is not None
+        if inv and inv["decision"].authorization_state in {"denied", "out_of_scope", "malformed"}:
+            authorization = inv.get("academic_authorization")
+        elif row_has_auth:
+            authorization = row.get("academic_authorization")
+        else:
+            authorization = (inv or {}).get("academic_authorization")
+        plan_record = {
+            "intake_review_reason": row.get("intake_review_reason"),
+            "exclusion_category": row.get("exclusion_category"),
+            "exclusion_codes": row.get("exclusion_codes"),
+            "processing_restrictions": row.get("processing_restrictions") or [],
+            "reuse": {"use_status": row.get("document_use_status", inv["document_use_status"] if inv else "unknown")},
+        }
+        if authorization is not None:
+            plan_record["academic_authorization"] = authorization
+        elif inv and inv.get("academic_review") is not None:
+            plan_record["academic_review"] = inv["academic_review"]
+        plan_decision = processing_decision(
+            plan_record,
+            {"reuse": {"use_status": row.get("asset_use_status", inv["asset_use_status"] if inv else "unknown")}},
+            legacy_reason=plan_reason if plan_ineligible else None,
+            legacy_hold=plan_ineligible,
+            batch_authorization=batch_auth,
+            adapter_context=(inv or {}).get("primary_adapter_context"),
+        )
+        if not plan_decision.eligible:
+            reasons.extend(plan_decision.hold_reasons)
+        if row.get("phase2_classification") == "unresolved" or (
+            row.get("v1_scope_bucket") == "held_or_unresolved" and not plan_decision.eligible
+        ):
             reasons.append("unresolved_or_held_in_plan")
         if inv is None:
-            if not reasons:
-                reasons.append("missing_from_validated_inventory")
+            if not reasons or plan_decision.hold_reasons == ["authorization_review_required"]:
+                reasons.append(plan_reason if plan_ineligible else "missing_from_validated_inventory")
         else:
             if inv["classification"] == "unresolved":
                 reasons.append("unresolved_classification")
@@ -277,9 +326,21 @@ def build_selection_manifest(plan_path, inventories_by_collection, *, root=ROOT)
                 reasons.append("duplicate_circumvents_hold")
         if sha and sha in seen_shas and not reasons:
             reasons.append("duplicate_sha256")
+        reasons = list(dict.fromkeys(reasons))
+
+        reconciliation = None
+        if plan_ineligible:
+            reconciliation = {
+                "original_decision": "excluded_or_held",
+                "original_reason": plan_reason,
+                "original_source": str(Path(plan_path).as_posix()),
+                "corrected_decision": "excluded" if reasons else "eligible",
+                "reconciled_tokens": list(plan_decision.reconciliation),
+            }
 
         if reasons:
             excluded.append({
+                **({"academic_authorization": authorization} if authorization is not None else {}),
                 "asset_key": inv["asset_key"] if inv else rec_id,
                 "record_id": rec_id,
                 "collection": col,
@@ -294,7 +355,9 @@ def build_selection_manifest(plan_path, inventories_by_collection, *, root=ROOT)
                 "v1_scope_bucket": row.get("v1_scope_bucket"),
                 "phase2_classification": row.get("phase2_classification"),
                 "target_categories": target_cats,
-                "exclusion_reasons": list(dict.fromkeys(reasons)),
+                "exclusion_reasons": reasons,
+                **({"legacy_plan_reason": plan_reason} if plan_ineligible else {}),
+                **({"decision_reconciliation": reconciliation} if reconciliation else {}),
             })
             continue
 
@@ -312,7 +375,14 @@ def build_selection_manifest(plan_path, inventories_by_collection, *, root=ROOT)
             raise ValueError(f"Manifest repeats eligible asset key {key}")
         seen_keys.add(key)
         seen_shas.add(obs_sha)
+        advisories = list(dict.fromkeys((*inv["decision"].advisories, *plan_decision.advisories)))
+        effective_auth = authorization if authorization is not None else batch_auth
         eligible.append({
+            **({"processing_restrictions": inv["processing_restrictions"]} if inv["processing_restrictions"] else {}),
+            **({"academic_policy_advisories": advisories} if advisories else {}),
+            **({"legacy_plan_reason": plan_reason} if plan_ineligible else {}),
+            **({"decision_reconciliation": reconciliation} if reconciliation else {}),
+            **({"academic_authorization": effective_auth} if effective_auth is not None else {}),
             "asset_key": key,
             "record_id": rec_id,
             "collection": col,
@@ -391,6 +461,7 @@ def build_selection_manifest(plan_path, inventories_by_collection, *, root=ROOT)
         "source_plan": str(Path(plan_path).as_posix()),
         "inventories": {k: str(Path(v).as_posix()) for k, v in sorted(inventories_by_collection.items())},
         "collection_roots": roots,
+        **({"academic_authorization": batch_auth} if batch_auth is not None else {}),
         "summary": summary,
         "eligible_assets": eligible,
         "excluded_assets": excluded,
@@ -417,6 +488,7 @@ def select_from_manifest(manifest_path, documents, page_filters, *, root=ROOT):
             raise ValueError("MEDQUERY_COLLECTION_ROOTS must be a JSON object mapping collection codes to paths")
         root_overrides = {str(k): str(v) for k, v in parsed_env.items()}
 
+    batch_auth = manifest.get("academic_authorization")
     eligible_items = list(manifest["eligible_assets"])
     eligible_keys = {item["asset_key"] for item in eligible_items}
     for item in eligible_items:
@@ -433,9 +505,8 @@ def select_from_manifest(manifest_path, documents, page_filters, *, root=ROOT):
         if sha in seen_shas:
             raise ValueError(f"Manifest repeats eligible SHA-256 {sha}")
         seen_shas.add(sha)
-        if item.get("document_use_status") in {"restricted", "prohibited"} or (
-            item.get("asset_use_status") in {"restricted", "prohibited"}
-        ) or item.get("phase2_classification") == "unresolved":
+        decision = manifest_processing_decision(item, batch_authorization=batch_auth)
+        if not decision.eligible or item.get("phase2_classification") == "unresolved":
             raise ValueError(f"Ineligible asset present in manifest eligible_assets: {key}")
 
         filters = []
@@ -477,6 +548,7 @@ def select_from_manifest(manifest_path, documents, page_filters, *, root=ROOT):
             item["asset_role"], item.get("attachment_type"), item.get("revision_key"),
             item.get("acquisition_url"), item.get("document_use_status", "unknown"),
             item.get("asset_use_status", "unknown"), tuple(sorted(pages)),
+            tuple(dict.fromkeys((*item.get("academic_policy_advisories", []), *decision.advisories))),
         ))
 
     if requested - matches:
@@ -526,11 +598,14 @@ def verify_manifest_assets(manifest_path, *, root=ROOT, check_pdf_pages=True):
         if item.get("asset_role") != "primary" and item.get("primary_asset_key") not in eligible_keys:
             issues.append({"asset_key": key, "reason": "orphaned_annex_missing_primary"})
         if check_pdf_pages and pymupdf is not None:
-            with pymupdf.open(pdf_path) as doc:
-                if doc.is_encrypted or doc.page_count != item["pages"]:
-                    issues.append({"asset_key": key, "reason": "page_count_or_encryption_mismatch",
-                                   "expected_pages": item["pages"], "actual_pages": doc.page_count,
-                                   "encrypted": doc.is_encrypted})
+            try:
+                with pymupdf.open(pdf_path) as doc:
+                    if doc.is_encrypted or doc.page_count != item["pages"]:
+                        issues.append({"asset_key": key, "reason": "page_count_or_encryption_mismatch",
+                                       "expected_pages": item["pages"], "actual_pages": doc.page_count,
+                                       "encrypted": doc.is_encrypted})
+            except (pymupdf.FileDataError, OSError) as error:
+                issues.append({"asset_key": key, "reason": "invalid_pdf", "detail": str(error)})
         verified_bytes += actual_bytes
         verified_pages += item["pages"]
 

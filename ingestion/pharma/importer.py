@@ -91,6 +91,19 @@ def register_workbook(conn, plan, source_name, digest, size):
     return issuer_id, asset_id
 
 
+def require_academic_clearance(conn, asset_id, plan, synthetic):
+    allowed, = conn.execute("""
+        SELECT pharma.academic_evidence_allowed(a.academic_metadata, v.academic_metadata,
+            a.use_status, v.use_status, %s, %s)
+        FROM medical_rag.document_assets a
+        JOIN medical_rag.document_versions v ON v.id = a.version_id
+        WHERE a.id = %s
+        FOR SHARE OF a, v
+        """, (Jsonb(plan), synthetic, asset_id)).fetchone()
+    if not allowed:
+        raise ValueError("The asset lacks in-scope academic authorization or has a processing restriction")
+
+
 def batch(conn, asset_id, kind, plan, synthetic):
     plan_digest = fingerprint({"importer_version": 1, "mapping": plan, "synthetic": synthetic, "kind": kind})
     conn.execute("""
@@ -107,7 +120,8 @@ def observation(section_id, row_no, cells, field_cells, spec, issuer_id, review=
 
     def value(field):
         cell = cells.get(field_cells.get(field), {})
-        if cell.get("type") in {"f", "e", "b"}:
+        cell_type = cell.get("type")
+        if (cell_type in {"f", "e", "b"} or (cell_type == "d" and field not in DATE_FIELDS)):
             issues.append(f"unsupported_cell:{field}")
             return None
         return cell.get("value")
@@ -125,7 +139,7 @@ def observation(section_id, row_no, cells, field_cells, spec, issuer_id, review=
     for field in DATE_FIELDS:
         original = value(field)
         typed_cell = cells.get(field_cells.get(field), {})
-        if original and typed_cell.get("type") == "d" and "T" in original:
+        if isinstance(original, str) and typed_cell.get("type") == "d" and "T" in original:
             original = datetime.fromisoformat(original)
         result[field] = date_value(original)
         if original is not None and result[field] is None:
@@ -292,8 +306,6 @@ def import_workbook(conn, payload, source_name, plan, *, synthetic, chunk_size=5
     from .xlsx import Workbook
 
     require_staging(conn, synthetic)
-    if not synthetic and not plan.get("authorization"):
-        raise ValueError("Workbook staging authorization is required")
     digest = sha256(payload).digest()
     if digest.hex() != plan["sha256"] or len(payload) != plan["bytes"]:
         raise ValueError("Workbook digest or byte count differs from the mapped edition")
@@ -304,6 +316,7 @@ def import_workbook(conn, payload, source_name, plan, *, synthetic, chunk_size=5
         with (conn.transaction() if atomic else nullcontext()):
             with conn.transaction():
                 issuer_id, asset_id = register_workbook(conn, plan, source_name, digest, len(payload))
+                require_academic_clearance(conn, asset_id, plan, synthetic)
                 batch_id, completed_at = batch(conn, asset_id, "xlsx", {**plan, "source": source_name}, synthetic)
             if completed_at is None:
                 if atomic and conn.execute(

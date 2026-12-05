@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from threading import Barrier
 import unittest
@@ -14,8 +15,9 @@ from uuid import uuid4
 
 from psycopg.errors import CheckViolation, ForeignKeyViolation, InsufficientPrivilege
 
+from ingestion.academic_policy import OWNER_DECLARATION
 from ingestion.pharma import importer, retrieval
-from ingestion.pharma.__main__ import MAPPINGS, authorized_plans, planned_workbooks
+from ingestion.pharma.__main__ import MAPPINGS, authorized_plans, planned_workbooks, staging_connection
 from ingestion.pharma.normalization import strength_parts
 from ingestion.pharma.reviewed_pdf import import_essential_pdf
 from integration_database import connect
@@ -82,22 +84,50 @@ class PharmaDatabaseTests(unittest.TestCase):
         self.issuer = f"synthetic-{uuid4().hex}"
         self.addCleanup(self.clear)
 
-    def clear(self):
-        self.conn.rollback()
-        with self.conn.transaction():
-            ids = [row[0] for row in self.conn.execute("""
-                SELECT b.id FROM pharma.import_batches b
-                JOIN medical_rag.document_assets a ON a.id = b.asset_id
-                JOIN medical_rag.document_versions v ON v.id = a.version_id
-                JOIN medical_rag.documents d ON d.id = v.document_id
-                JOIN medical_rag.sources s ON s.id = d.issuer_id WHERE s.source_key = %s
-                """, (self.issuer,))]
-            self.conn.execute("""
+    def clear(self, conn=None):
+        conn = conn or self.conn
+        if conn.closed:
+            return
+        conn.rollback()
+        with conn.transaction():
+            source_ids = [row[0] for row in conn.execute(
+                "SELECT id FROM medical_rag.sources WHERE source_key = %s", (self.issuer,)
+            )]
+            if not source_ids:
+                return
+            doc_ids = [row[0] for row in conn.execute(
+                "SELECT id FROM medical_rag.documents WHERE issuer_id = ANY(%s)", (source_ids,)
+            )]
+            ver_ids = [row[0] for row in conn.execute(
+                "SELECT id FROM medical_rag.document_versions WHERE document_id = ANY(%s)", (doc_ids,)
+            )]
+            asset_ids = [row[0] for row in conn.execute(
+                "SELECT id FROM medical_rag.document_assets WHERE version_id = ANY(%s)", (ver_ids,)
+            )]
+            ids = [row[0] for row in conn.execute(
+                "SELECT id FROM pharma.import_batches WHERE asset_id = ANY(%s)", (asset_ids,)
+            )]
+            conn.execute("""
                 DELETE FROM pharma.observations
                 WHERE section_id IN (SELECT id FROM pharma.source_sections WHERE batch_id = ANY(%s))
                 """, (ids,))
-            self.conn.execute("DELETE FROM pharma.source_sections WHERE batch_id = ANY(%s)", (ids,))
-            self.conn.execute("DELETE FROM pharma.import_batches WHERE id = ANY(%s)", (ids,))
+            conn.execute("DELETE FROM pharma.source_sections WHERE batch_id = ANY(%s)", (ids,))
+            conn.execute("DELETE FROM pharma.import_batches WHERE id = ANY(%s)", (ids,))
+            conn.execute("DELETE FROM pharma.medicine_concepts WHERE issuer_id = ANY(%s)", (source_ids,))
+            conn.execute("DELETE FROM medical_rag.document_assets WHERE id = ANY(%s)", (asset_ids,))
+            conn.execute("DELETE FROM medical_rag.document_versions WHERE id = ANY(%s)", (ver_ids,))
+            conn.execute("DELETE FROM medical_rag.document_categories WHERE document_id = ANY(%s)", (doc_ids,))
+            conn.execute("DELETE FROM medical_rag.documents WHERE id = ANY(%s)", (doc_ids,))
+            conn.execute("DELETE FROM medical_rag.sources WHERE id = ANY(%s)", (source_ids,))
+
+    def open_staging(self):
+        staging_env = {"PGDATABASE": "medical_rag_v2_pharma_staging",
+                       "MEDQUERY_PHARMA_STAGING_CLUSTER_ID": os.environ["MEDQUERY_TEST_CLUSTER_ID"]}
+        with patch.dict(os.environ, staging_env):
+            conn = staging_connection()
+        self.addCleanup(conn.close)
+        self.addCleanup(self.clear, conn)
+        return conn
 
     def fixture(self, name):
         payload = (FIXTURES / f"{name}.xlsx").read_bytes()
@@ -348,7 +378,87 @@ class PharmaDatabaseTests(unittest.TestCase):
             self.conn.execute("SET LOCAL ROLE pharma_research")
             self.assertEqual(len(retrieval.search(self.conn, registration="00042")), 6)
 
-    def test_only_visually_reviewed_essential_pdf_rows(self):
+    def test_research_view_accepts_standing_academic_authorization_after_review(self):
+        from ingestion.academic_policy import OWNER_DECLARATION
+
+        batch_id = self.load("registry", approve=False)
+        with self.conn.transaction():
+            asset_id, = self.conn.execute("""
+                UPDATE pharma.import_batches
+                SET synthetic = false,
+                    mapping = mapping || jsonb_build_object('authorization', %s::jsonb)
+                WHERE id = %s RETURNING asset_id
+                """, (json.dumps(OWNER_DECLARATION), batch_id)).fetchone()
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(retrieval.search(self.conn, registration="00042"), [])
+        self.approve(batch_id)
+        with self.conn.transaction():
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(len(retrieval.search(self.conn, registration="00042")), 6)
+        with self.conn.transaction():
+            prior_approval = {"authority_reference": "Supervisor record", "scope_reference": "Exact synthetic workbook",
+                              "approved_on": "2026-12-02"}
+            self.conn.execute("""
+                UPDATE pharma.import_batches
+                SET mapping = mapping || jsonb_build_object('authorization', %s::jsonb) WHERE id = %s
+                """, (json.dumps(prior_approval), batch_id))
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(len(retrieval.search(self.conn, registration="00042")), 6)
+        # Historical test correction (Policy Contract v3): legacy use_status = 'restricted'
+        # records descriptive source/licensing provenance only and MUST NOT override valid
+        # in-scope batch authorization (including authority_reference).
+        with self.conn.transaction():
+            self.conn.execute("UPDATE medical_rag.document_assets SET use_status = 'restricted' WHERE id = %s",
+                              (asset_id,))
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(len(retrieval.search(self.conn, registration="00042")), 6)
+        # Conversely, (a) an explicit denial blocks even when batch authorization is present...
+        with self.conn.transaction():
+            self.conn.execute("""
+                UPDATE medical_rag.document_assets
+                SET academic_metadata = '{"academic_authorization": {"academic_processing_allowed": false}}'::jsonb
+                WHERE id = %s
+                """, (asset_id,))
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(retrieval.search(self.conn, registration="00042"), [])
+        # ...and (b) a confirmed or unresolved concrete processing restriction also blocks.
+        confirmed_restriction = {
+            "code": "concrete_processing_restriction",
+            "scope": "INTERNAL_NON_COMMERCIAL_ACADEMIC_RESEARCH",
+            "basis": "Binding data-use agreement clause barring automated indexing",
+            "locator": "DUA §4.2",
+            "category": "contractual_processing_prohibition",
+            "evidence": {
+                "quote": "Recipient shall not index or extract structured tables.",
+                "source_locator": "DUA §4.2, page 2",
+                "provenance": "signed_dua",
+            },
+            "affected_asset": "registry.xlsx",
+            "affected_operations": ["all_internal_processing"],
+            "applicability": "confirmed",
+            "review_status": "verified",
+        }
+        unresolved_restriction = {
+            **confirmed_restriction,
+            "applicability": "unresolved",
+            "review_status": "unverified",
+        }
+        for entry in (confirmed_restriction, unresolved_restriction):
+            with self.conn.transaction():
+                self.conn.execute("""
+                    UPDATE medical_rag.document_assets
+                    SET academic_metadata = jsonb_build_object('processing_restrictions', jsonb_build_array(%s::jsonb))
+                    WHERE id = %s
+                    """, (json.dumps(entry), asset_id))
+                self.conn.execute("SET LOCAL ROLE pharma_research")
+                self.assertEqual(retrieval.search(self.conn, registration="00042"), [])
+        with self.conn.transaction():
+            self.conn.execute("UPDATE medical_rag.document_assets SET academic_metadata = '{}'::jsonb WHERE id = %s",
+                              (asset_id,))
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(len(retrieval.search(self.conn, registration="00042")), 6)
+
+    def reviewed_pdf_fixture(self):
         workbook_batch = self.load("historical", approve=False)
         with pymupdf.open() as pdf:
             pdf.new_page()
@@ -375,10 +485,141 @@ class PharmaDatabaseTests(unittest.TestCase):
              "review": {"state": "accepted", "method": "visual_cell_review", "reviewer": "Fixture",
                         "reference": "Test adjudication", "reviewed_on": "2026-12-02"}}
         ]}
+        return manifest, payload
+
+    def test_standing_authorized_reviewed_pdf_imports_without_open_grant(self):
+        conn = self.open_staging()
+        with patch.object(self, "conn", conn):
+            manifest, payload = self.reviewed_pdf_fixture()
+            manifest["authorization"] = dict(OWNER_DECLARATION)
+            batch_id = import_essential_pdf(conn, manifest, payload, synthetic=False)
+            workbook, name, plan = self.fixture("registry")
+            plan["authorization"] = dict(OWNER_DECLARATION)
+            workbook_batch = importer.import_workbook(conn, workbook, name, plan, synthetic=False)
+            self.assertEqual(retrieval.search(conn, dci="Agent fictif"), [])
+            self.assertEqual(retrieval.search(conn, registration="00042"), [])
+            for approved in (batch_id, workbook_batch):
+                self.approve(approved)
+            with conn.transaction():
+                conn.execute("SET LOCAL ROLE pharma_research")
+                self.assertEqual(len(retrieval.search(conn, dci="Agent fictif")), 1)
+                self.assertEqual(len(retrieval.search(conn, registration="00042")), 6)
+
+    def test_batch_authorized_workbook_and_pdf_across_all_use_statuses_and_copyright_note(self):
+        copyright_note = "© 2026 Publisher. All rights reserved."
+        supervisor_auth = {**OWNER_DECLARATION, "authorization_basis": "SUPERVISOR_AUTHORIZATION"}
+        authority_ref = {
+            "authority_reference": "Supervisor approval",
+            "scope_reference": "In-scope academic batch",
+            "approved_on": "2026-12-02",
+        }
+        authorizations = (
+            ("owner", OWNER_DECLARATION),
+            ("supervisor", supervisor_auth),
+            ("authority_reference", authority_ref),
+        )
+        conn = self.open_staging()
+        with patch.object(self, "conn", conn):
+            for _, auth in authorizations:
+                for status in ("allowed", "unknown", "restricted", "prohibited"):
+                    manifest, pdf_payload = self.reviewed_pdf_fixture()
+                    workbook, name, plan = self.fixture("registry")
+                    digest = sha256(workbook).digest()
+                    with conn.transaction():
+                        _, wb_asset_id = importer.register_workbook(conn, plan, name, digest, len(workbook))
+                        conn.execute("""
+                            UPDATE medical_rag.document_versions
+                            SET use_status = %s, license_note = %s
+                            WHERE id IN (
+                                SELECT version_id FROM medical_rag.document_assets WHERE id = ANY(%s)
+                            )
+                            """, (status, copyright_note, [manifest["asset_id"], wb_asset_id]))
+                        conn.execute("""
+                            UPDATE medical_rag.document_assets
+                            SET use_status = %s, license_note = %s
+                            WHERE id = ANY(%s)
+                            """, (status, copyright_note, [manifest["asset_id"], wb_asset_id]))
+                    manifest["authorization"] = copy.deepcopy(auth)
+                    plan["authorization"] = copy.deepcopy(auth)
+                    pdf_batch = import_essential_pdf(conn, manifest, pdf_payload, synthetic=False)
+                    wb_batch = importer.import_workbook(conn, workbook, name, plan, synthetic=False)
+                    self.approve(pdf_batch)
+                    self.approve(wb_batch)
+                    with conn.transaction():
+                        conn.execute("SET LOCAL ROLE pharma_research")
+                        self.assertEqual(len(retrieval.search(conn, dci="Agent fictif")), 1)
+                        self.assertEqual(len(retrieval.search(conn, registration="00042")), 6)
+                    self.clear(conn)
+
+    def test_synthetic_and_non_synthetic_consistency_for_restricted_authorized_assets(self):
+        copyright_note = "© 2026 Publisher. All rights reserved."
+        conn = self.open_staging()
+        with patch.object(self, "conn", conn):
+            for synthetic in (True, False):
+                manifest, pdf_payload = self.reviewed_pdf_fixture()
+                workbook, name, plan = self.fixture("registry")
+                digest = sha256(workbook).digest()
+                with conn.transaction():
+                    _, wb_asset_id = importer.register_workbook(conn, plan, name, digest, len(workbook))
+                    conn.execute("""
+                        UPDATE medical_rag.document_versions
+                        SET use_status = 'restricted', license_note = %s
+                        WHERE id IN (
+                            SELECT version_id FROM medical_rag.document_assets WHERE id = ANY(%s)
+                        )
+                        """, (copyright_note, [manifest["asset_id"], wb_asset_id]))
+                    conn.execute("""
+                        UPDATE medical_rag.document_assets
+                        SET use_status = 'restricted', license_note = %s,
+                            academic_metadata = jsonb_build_object('academic_authorization', %s::jsonb)
+                        WHERE id = ANY(%s)
+                        """, (copyright_note, json.dumps(OWNER_DECLARATION), [manifest["asset_id"], wb_asset_id]))
+                manifest["authorization"] = dict(OWNER_DECLARATION)
+                plan["authorization"] = dict(OWNER_DECLARATION)
+                pdf_batch = import_essential_pdf(conn, manifest, pdf_payload, synthetic=synthetic)
+                wb_batch = importer.import_workbook(conn, workbook, name, plan, synthetic=synthetic)
+                self.approve(pdf_batch)
+                self.approve(wb_batch)
+                with conn.transaction():
+                    conn.execute("SET LOCAL ROLE pharma_research")
+                    self.assertEqual(len(retrieval.search(conn, dci="Agent fictif")), 1)
+                    self.assertEqual(len(retrieval.search(conn, registration="00042")), 6)
+                with conn.transaction():
+                    conn.execute("""
+                        UPDATE medical_rag.document_assets
+                        SET academic_metadata = '{"academic_authorization": {"academic_processing_allowed": false}}'::jsonb
+                        WHERE id = ANY(%s)
+                        """, ([manifest["asset_id"], wb_asset_id],))
+                    conn.execute("SET LOCAL ROLE pharma_research")
+                    self.assertEqual(retrieval.search(conn, dci="Agent fictif"), [])
+                    self.assertEqual(retrieval.search(conn, registration="00042"), [])
+                self.clear(conn)
+
+    def test_research_view_exposes_approved_standing_authorized_pdf(self):
+        manifest, payload = self.reviewed_pdf_fixture()
+        manifest["authorization"] = dict(OWNER_DECLARATION)
+        batch_id = import_essential_pdf(self.conn, manifest, payload, synthetic=True)
+        with self.conn.transaction():
+            self.conn.execute("UPDATE pharma.import_batches SET synthetic = false WHERE id = %s", (batch_id,))
+        self.assertEqual(retrieval.search(self.conn, dci="Agent fictif"), [])
+        self.approve(batch_id)
+        with self.conn.transaction():
+            self.conn.execute("SET LOCAL ROLE pharma_research")
+            self.assertEqual(len(retrieval.search(self.conn, dci="Agent fictif")), 1)
+
+    def test_only_visually_reviewed_essential_pdf_rows(self):
+        manifest, payload = self.reviewed_pdf_fixture()
+        digest = sha256(payload).digest()
         bad = copy.deepcopy(manifest)
         bad["rows"][0]["review"]["state"] = "ocr_candidate"
         with self.assertRaisesRegex(ValueError, "visual adjudication"):
             import_essential_pdf(self.conn, bad, payload, synthetic=True)
+        bad = copy.deepcopy(manifest)
+        bad["rows"][0]["cells"]["R4C2"]["bbox"][2] = 10000
+        with self.assertRaisesRegex(ValueError, "outside"):
+            import_essential_pdf(self.conn, bad, payload, synthetic=True)
+        with self.assertRaisesRegex(ValueError, "manifest digest"):
+            import_essential_pdf(self.conn, manifest, payload + b"different bytes", synthetic=True)
         batch_id = import_essential_pdf(self.conn, manifest, payload, synthetic=True)
         self.assertEqual(import_essential_pdf(self.conn, manifest, payload, synthetic=True), batch_id)
         self.approve(batch_id)

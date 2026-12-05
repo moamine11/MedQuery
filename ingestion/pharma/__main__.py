@@ -10,6 +10,8 @@ import re
 import psycopg
 from psycopg.rows import dict_row
 
+from ingestion.academic_policy import OWNER_DECLARATION
+
 from .importer import import_workbook, validate_date_evidence
 from .normalization import date_value
 
@@ -60,6 +62,18 @@ def authorized_plans(mapping_bytes, cohort, approval):
             "scope_reference": approved["scope_reference"],
         }
     return wanted
+
+
+def owner_authorized_plans(mapping_bytes, cohort):
+    """Use the standing declaration for the exact locally designated workbook mapping."""
+    return {
+        path: {**entry, "authorization": {
+            **OWNER_DECLARATION,
+            "authority_reference": "AGENTS.md#academic-asset-authorization",
+            "mapping_sha256": sha256(mapping_bytes).hexdigest(),
+        }}
+        for path, entry in planned_workbooks(json.loads(mapping_bytes), cohort)
+    }
 
 
 def local_source(root, name):
@@ -129,9 +143,10 @@ def main():
         return
     if args.approval_template:
         parser.error("--approval-template is only available with plan")
-    if not args.raw_root or not args.approval:
-        parser.error("import requires --raw-root and --approval")
-    entries = authorized_plans(mapping, args.cohort, json.loads(args.approval.read_bytes()))
+    if not args.raw_root:
+        parser.error("import requires --raw-root")
+    entries = (authorized_plans(mapping, args.cohort, json.loads(args.approval.read_bytes()))
+               if args.approval else owner_authorized_plans(mapping, args.cohort))
     root = args.raw_root.resolve(strict=True)
     # Verify the full scope before registering any asset. The importer rechecks the loaded bytes.
     paths = {name: local_source(root, name) for name in entries}

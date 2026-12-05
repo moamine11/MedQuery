@@ -7,7 +7,10 @@ from pathlib import Path
 import re
 from time import perf_counter
 
+from psycopg.types.json import Jsonb
+
 from database.connection import connect
+from ingestion.academic_policy import manifest_processing_decision, node_restrictions, processing_decision
 from ingestion.chunking import read_jsonl
 from ingestion.embeddings import DEFAULT_MODEL, get_model_spec, validate_vector
 from ingestion.extraction.config import ROOT, canonical, fingerprint
@@ -220,9 +223,18 @@ def _validate_page_and_chunk_invariants(pages, chunks, emb_by_chunk, spec):
     return sanitized_nul_pages
 
 
-def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id):
+def _academic_metadata(node):
+    metadata = {}
+    if "academic_authorization" in node:
+        metadata["academic_authorization"] = node["academic_authorization"]
+    if restrictions := node_restrictions(node):
+        metadata["processing_restrictions"] = restrictions
+    return Jsonb(metadata)
+
+
+def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id, *, batch_authorization=None):
     meta = entry.get("metadata") or entry.get("original_metadata") or {}
-    if entry.get("validation_state") != "valid" or meta.get("intake_review") == "hold":
+    if entry.get("validation_state") != "valid":
         raise ValueError(f"Refusing to load held or invalid inventory record: {col}:{rec_id}")
     if entry.get("classification") == "unresolved":
         raise ValueError(f"Refusing to load unresolved inventory record: {col}:{rec_id}")
@@ -279,8 +291,6 @@ def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id)
     reuse = meta.get("reuse", {})
     use_status = reuse.get("use_status", "unknown")
     ext_status = reuse.get("external_embedding_status", "unknown")
-    if use_status in {"restricted", "prohibited"}:
-        raise ValueError(f"Refusing restricted/prohibited version {col}:{rec_id}")
 
     # Preserve non-privileged staging defaults; never fabricate approval or permission.
     ver_row = conn.execute(
@@ -288,11 +298,12 @@ def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id)
         INSERT INTO medical_rag.document_versions (
             document_id, revision_key, edition_label, title_as_published, official_url,
             published_on, effective_from, effective_until, geographic_scope, population_scope,
-            license_code, license_url, license_note, use_status, external_embedding_status
+            license_code, license_url, license_note, use_status, external_embedding_status, academic_metadata
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (document_id, revision_key) DO UPDATE
-            SET edition_label = COALESCE(EXCLUDED.edition_label, medical_rag.document_versions.edition_label)
+            SET edition_label = COALESCE(EXCLUDED.edition_label, medical_rag.document_versions.edition_label),
+                academic_metadata = EXCLUDED.academic_metadata || medical_rag.document_versions.academic_metadata
         RETURNING id
         """,
         (
@@ -311,6 +322,7 @@ def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id)
             reuse.get("license_note"),
             use_status,
             ext_status,
+            _academic_metadata(meta),
         ),
     ).fetchone()
     version_id = ver_row[0]
@@ -371,19 +383,31 @@ def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id)
         a_reuse = a_meta.get("reuse", {})
         a_use = a_reuse.get("use_status", item.get("document_use_status", "unknown"))
         a_ext = a_reuse.get("external_embedding_status", "unknown")
-        if a_use in {"restricted", "prohibited"}:
-            raise ValueError(f"Refusing restricted/prohibited asset {item['asset_key']}")
+        effective_asset = {**a_meta, "reuse": {**a_reuse, "use_status": a_use}}
+        manifest_decision = manifest_processing_decision(item, batch_authorization=batch_authorization)
+        if not manifest_decision.eligible:
+            raise ValueError(
+                f"Manifest blocks asset {item['asset_key']}: {', '.join(manifest_decision.hold_reasons)}"
+            )
+        decision = processing_decision(
+            meta, effective_asset,
+            legacy_reason=meta.get("adapter_context", {}).get("hold_reason"),
+            batch_authorization=batch_authorization,
+        )
+        if not decision.eligible:
+            raise ValueError(f"Refusing asset {item['asset_key']}: {', '.join(decision.hold_reasons)}")
         sha_bytes = _sha256_bytes(item["sha256"], item["asset_key"])
         uri = _portable_uri(item["collection"], item["asset_path"])
         aid = conn.execute(
             """
             INSERT INTO medical_rag.document_assets (
                 version_id, sha256, storage_uri, media_type, byte_size, role,
-                license_code, license_url, license_note, use_status, external_embedding_status
+                license_code, license_url, license_note, use_status, external_embedding_status, academic_metadata
             )
-            VALUES (%s, %s, %s, 'application/pdf', %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, 'application/pdf', %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (version_id, sha256) DO UPDATE
-                SET storage_uri = EXCLUDED.storage_uri
+                SET storage_uri = EXCLUDED.storage_uri,
+                    academic_metadata = EXCLUDED.academic_metadata || medical_rag.document_assets.academic_metadata
             RETURNING id
             """,
             (
@@ -397,8 +421,18 @@ def _store_version_metadata(conn, col, rec_id, entry, manifest_items, source_id)
                 a_reuse.get("license_note"),
                 a_use,
                 a_ext,
+                _academic_metadata(a_meta),
             ),
         ).fetchone()[0]
+        unblocked, = conn.execute("""
+            SELECT medical_rag.academic_pair_unblocked(a.academic_metadata, v.academic_metadata,
+                a.use_status, v.use_status, %s)
+            FROM medical_rag.document_assets a
+            JOIN medical_rag.document_versions v ON v.id = a.version_id
+            WHERE a.id = %s
+            """, (Jsonb(batch_authorization) if batch_authorization is not None else None, aid)).fetchone()
+        if not unblocked:
+            raise ValueError(f"Existing database restriction blocks asset {item['asset_key']}")
         asset_ids[item["asset_key"]] = aid
 
     return doc_id, version_id, asset_ids
@@ -471,6 +505,7 @@ def load_pipeline_outputs(
     inventory_paths=None,
     pipeline_name="medquery_ingestion",
     pipeline_version="phase7_v1",
+    batch_authorization=None,
 ):
     """Load validated metadata, extraction outputs, chunks, spans, and embeddings into PostgreSQL."""
     start = perf_counter()
@@ -485,6 +520,8 @@ def load_pipeline_outputs(
         emb_model,
         embeddings,
     ) = _resolve_inputs(manifest_path, inventory_paths, extract_dir, chunk_dir, embed_dir)
+    if batch_authorization is None:
+        batch_authorization = manifest.get("academic_authorization")
 
     spec = get_model_spec(emb_model["model_name"], revision=emb_model.get("model_revision"))
     emb_by_chunk = {row["chunk_id"]: row for row in embeddings}
@@ -556,7 +593,9 @@ def load_pipeline_outputs(
             country_code=issuer.get("country"),
         )
         m_items = sorted(manifest_by_ver[(col, rec_id)], key=lambda i: (i["asset_role"] != "primary", i["asset_key"]))
-        doc_id, version_id, asset_ids = _store_version_metadata(conn, col, rec_id, entry, m_items, source_id)
+        doc_id, version_id, asset_ids = _store_version_metadata(
+            conn, col, rec_id, entry, m_items, source_id, batch_authorization=batch_authorization
+        )
         doc_ids_by_rec[(col, rec_id)] = doc_id
         ver_ids_by_rec[(col, rec_id)] = version_id
         counts["versions_processed"] += 1
@@ -823,6 +862,7 @@ def load_pipeline_outputs(
             "document_type": meta.get("document_type"),
             "authority": meta.get("authority"),
             "phase2_classification": entry.get("classification"),
+            **({"corpus_lane": primary_item["v2_corpus_lane"]} if primary_item.get("v2_corpus_lane") else {}),
             "content_languages": meta.get("content_languages", []),
             "publication_date_raw": meta.get("publication_date"),
             "relations": meta.get("relations", []),
@@ -834,6 +874,15 @@ def load_pipeline_outputs(
             "expected_pages_by_asset": expected_pages_by_asset,
             "extracted_pages_by_asset": extracted_pages_by_asset,
             "metadata_digest": fingerprint(meta),
+            "reuse_provenance": {
+                "version": meta.get("reuse", {}),
+                "assets": {a["path"]: a.get("reuse", {}) for a in meta.get("assets", [])},
+            },
+            **({"academic_authorization": {
+                item["asset_key"]: item["academic_authorization"]
+                for item in m_items if item.get("academic_authorization")
+            }} if any(item.get("academic_authorization") for item in m_items) else {}),
+            **({"batch_authorization": batch_authorization} if batch_authorization is not None else {}),
         }
         attempt_status = "succeeded" if ver_chunks and not reviews_by_ver[(col, rec_id)] else (
             "needs_review" if reviews_by_ver[(col, rec_id)] else "skipped"
@@ -952,7 +1001,14 @@ def research_retrieve(
               AND m.model_revision = %s
               AND e.status = 'completed'
               AND c.table_id IS NULL
-              AND v.use_status NOT IN ('restricted', 'prohibited')
+              AND NOT EXISTS (
+                  SELECT 1 FROM medical_rag.extraction_assets ea
+                  JOIN medical_rag.document_assets a ON a.id = ea.asset_id
+                  WHERE ea.extraction_id = e.id AND NOT medical_rag.academic_pair_unblocked(
+                      a.academic_metadata, v.academic_metadata, a.use_status, v.use_status,
+                      ia.source_metadata->'batch_authorization'
+                  )
+              )
               AND (%s::text IS NULL OR c.language_tag = lower(%s::text))
               AND (NOT %s OR COALESCE(ia.source_metadata->>'phase2_classification', '') <> 'educational')
             ORDER BY ce.embedding <=> %s::public.vector, c.id
@@ -995,6 +1051,7 @@ def research_retrieve(
                 "document_type": meta.get("document_type"),
                 "authority": meta.get("authority"),
                 "phase2_classification": meta.get("phase2_classification"),
+                "corpus_lane": meta.get("corpus_lane"),
                 "spans": [],
             }
         grouped[cid]["spans"].append({

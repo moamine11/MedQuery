@@ -1,0 +1,119 @@
+name: Academic Policy & SQL Contract Checks
+
+on:
+  push:
+    branches: [main, nlp-dev, "nlp/**"]
+  pull_request:
+    branches: [main, nlp-dev]
+
+jobs:
+  isolated-policy-and-upgrade-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system PDF/OCR tools and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            poppler-utils \
+            tesseract-ocr \
+            tesseract-ocr-eng \
+            tesseract-ocr-fra \
+            tesseract-ocr-ara
+          pdftotext -v
+          tesseract --version
+          tesseract --list-langs
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu
+          .venv/bin/python -m pip install -r requirements.txt -r experiments/extraction/requirements.txt
+      - name: Fresh database installation and consecutive full test suite
+        run: |
+          set -o pipefail
+          PYTHONDONTWRITEBYTECODE=1 MEDQUERY_CONSECUTIVE_RUNS=2 bash tests/run_isolated.sh \
+            2>&1 | tee "$RUNNER_TEMP/fresh-consecutive.log"
+      - name: Migration upgrade path and full test suite
+        run: |
+          set -o pipefail
+          PYTHONDONTWRITEBYTECODE=1 MEDQUERY_TEST_UPGRADE=1 bash tests/run_isolated.sh \
+            2>&1 | tee "$RUNNER_TEMP/migration-upgrade.log"
+      - name: Independent semantic policy contract suite
+        run: |
+          set -o pipefail
+          PYTHONDONTWRITEBYTECODE=1 bash tests/run_isolated.sh tests.test_policy_contract \
+            2>&1 | tee "$RUNNER_TEMP/policy-contract.log"
+      - name: Summarize test counts, skips, and failures
+        if: always()
+        run: |
+          .venv/bin/python - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          stages = [
+              ("Fresh DB (consecutive x2)", temp / "fresh-consecutive.log"),
+              ("Migration upgrade path", temp / "migration-upgrade.log"),
+              ("Semantic policy contract", temp / "policy-contract.log"),
+          ]
+          ran_re = re.compile(
+              r"Ran (\d+) tests? in ([0-9.]+)s\s*\n\s*(OK|FAILED)(?: \(([^)]+)\))?",
+              re.MULTILINE,
+          )
+          skip_re = re.compile(r"^(\S+ \([^)]+\)) \.\.\. skipped '([^']*)'$", re.MULTILINE)
+
+          lines = [
+              "## Isolated Test & Policy Contract Summary",
+              "",
+              "| Stage | Pass | Tests Run | Passed | Skipped | Failures | Errors | Status |",
+              "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+          ]
+          skipped_details = []
+
+          for label, log_path in stages:
+              if not log_path.is_file():
+                  lines.append(f"| {label} | - | 0 | 0 | 0 | 0 | 0 | NOT RUN |")
+                  continue
+              text = log_path.read_text(encoding="utf-8", errors="replace")
+              matches = list(ran_re.finditer(text))
+              if not matches:
+                  lines.append(f"| {label} | - | 0 | 0 | 0 | 0 | 0 | NO SUMMARY |")
+                  continue
+              for idx, match in enumerate(matches, start=1):
+                  total = int(match.group(1))
+                  status = match.group(3)
+                  meta = match.group(4) or ""
+                  kv = dict(
+                      (k.strip(), int(v))
+                      for k, v in (
+                          part.split("=", 1) for part in meta.split(",") if "=" in part
+                      )
+                  )
+                  skipped = kv.get("skipped", 0)
+                  failures = kv.get("failures", 0)
+                  errors = kv.get("errors", 0)
+                  passed = total - skipped - failures - errors
+                  pass_label = f"{idx}/{len(matches)}"
+                  lines.append(
+                      f"| {label} | {pass_label} | {total} | {passed} | {skipped} | {failures} | {errors} | {status} |"
+                  )
+              for test_id, reason in skip_re.findall(text):
+                  skipped_details.append((label, test_id, reason))
+
+          if skipped_details:
+              lines.extend(["", "### Explicitly Reported Skips", ""])
+              for stage_label, test_id, reason in dict.fromkeys(skipped_details):
+                  lines.append(f"- **{stage_label}** — `{test_id}`: {reason}")
+          else:
+              lines.extend(["", "_Zero skipped tests across all executed stages._"])
+
+          report = "\n".join(lines) + "\n"
+          print(report)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as handle:
+                  handle.write(report)
+          PY

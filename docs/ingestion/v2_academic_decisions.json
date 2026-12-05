@@ -55,5 +55,77 @@
     "MQ-TG-FINAL-WFH-HEMOPHILIA": ["permission_scope_pending", "current_reference", "Prefer the publisher English edition as the parent of the Arabic rendition. WFH electronic reproduction scope remains to be matched before corpus release."],
     "MQ-TG-FINAL-WFH-HEMOPHILIA-AR": ["permission_scope_pending", "parallel_language", "Publisher-issued Arabic translation of the English third edition. Match the WFH imprint restrictions to the reported grant and preserve translation attribution."],
     "MQ-CP-CRISIS-COMM-PANDEMIC": ["excluded", "", "Encrypted pandemic communications training manual. Its administrative training scope does not warrant acquiring a replacement."]
+  },
+  "academic_policy_reassessment_2026_12_03": {
+      "new_pdf_restorations": {
+        "36": [
+          "historical",
+          "2010 WHO pediatric formulary. Page 2 provides a permissions contact and reserves copyright. Keep the older edition for historical formulary research."
+        ],
+        "76": [
+          "contextual",
+          "2026 ACR summary. The exact PDF has a reserved-rights notice. Preserve its summary role and distinguish it from the full journal editions."
+        ],
+        "289": [
+          "contextual",
+          "2012 KDIGO AKI guideline, the latest final edition identified in the frozen review. Keep its date explicit and its use contextual while the proposed update remains a draft."
+        ]
+      },
+      "legacy_pdf_restorations": {
+        "MQ-TG-DZ-MATERNITY": [
+          "current_reference",
+          "Use the canonical Algerian Ministry maternity guide. The catalogue describes UNICEF website access conditions and supplies no exact conflicting internal-processing term for this PDF."
+        ],
+        "MQ-TG-SPILF-CAP": [
+          "current_reference",
+          "Use the exact French SPILF/SPLF document with France-specific applicability. The recorded rationale establishes absence of a public reuse grant."
+        ],
+        "MQ-TG-FINAL-WFH-HEMOPHILIA-AR": [
+          "parallel_language",
+          "Use the publisher Arabic rendition with translation attribution. Page 2 addresses reprinting, redistribution and making translations."
+        ],
+        "MQ-TG-FINAL-WFH-HEMOPHILIA": [
+          "historical",
+          "Use the English third edition as the historical source for comparison with its publisher-issued Arabic rendition. The frozen catalogue records an unverified license."
+        ]
+      },
+      "non_permission_review": {
+        "181": [
+          "archive_only",
+          "historical",
+          "Frozen publisher-byte match identifies an ESH slide deck. Retain as historical presentation material outside the standalone guideline corpus."
+        ],
+        "293": [
+          "identity_review_pending",
+          "contextual",
+          "Reconcile the exact evidence supplement and its append-only relationship to the V1 parent before indexing."
+        ],
+        "299": [
+          "identity_review_pending",
+          "parallel_language",
+          "Confirm the publisher-linked Mandarin rendition and its exact chapter coverage against the English edition."
+        ],
+        "301": [
+          "identity_review_pending",
+          "parallel_language",
+          "Resolve Italian adaptation and commentary coverage separately from the English guideline."
+        ],
+        "302": [
+          "identity_review_pending",
+          "parallel_language",
+          "Confirm the exact Russian rendition and its coverage against the English edition."
+        ],
+        "303": [
+          "identity_review_pending",
+          "parallel_language",
+          "Confirm exact Russian translation coverage and the relation to the loaded 2026 English edition."
+        ]
+      },
+      "exact_imprint_restrictions": {
+        "206": "The exact PDF carries a prohibition on copying and distribution on physical pages 1–5.",
+        "233": "The exact PDF carries a prohibition on copying and distribution on physical pages 1–5.",
+        "244": "The exact PDF carries a prohibition on copying and distribution on physical pages 1–5.",
+        "291": "The PDF imprint explicitly reserves reproduction and information storage and retrieval without written permission. The 2026 guideline already covers the current lane."
+      }
   }
 }

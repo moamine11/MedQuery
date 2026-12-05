@@ -111,7 +111,7 @@ set -a && . ./.env && set +a
 
 ### Optional Local-Processing Fallback
 
-If you later choose to hold specific assets off the HPC (for example, generating a subset with `build_transfer_archives(..., exclude_from_hpc={"TG-0028"})` or `hpc_policy="strict_explicit_license_only"`), `local_fallback_manifest.json` is written under `data/ingestion/phase9/transfer/` for local laptop execution (`python -m ingestion extract --selection-manifest data/ingestion/phase9/transfer/local_fallback_manifest.json ...`, followed by `chunk`, `embed`, and `load` alongside the HPC outputs).
+If you later choose to hold specific assets off the HPC (for example, generating a subset with `build_transfer_archives(..., exclude_from_hpc={"TG-0028"})`), `local_fallback_manifest.json` is written under `data/ingestion/phase9/transfer/` for local laptop execution (`python -m ingestion extract --selection-manifest data/ingestion/phase9/transfer/local_fallback_manifest.json ...`, followed by `chunk`, `embed`, and `load` alongside the HPC outputs).
 
 ---
 

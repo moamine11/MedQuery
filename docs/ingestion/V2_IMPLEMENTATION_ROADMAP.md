@@ -1,5 +1,7 @@
 # V2 implementation roadmap
 
+Use the [data collection and acceptance plan](DATA_COLLECTION_PLAN.md) and [academic asset policy](../ACADEMIC_ASSET_POLICY.md) when evaluating supplied assets in each phase.
+
 The [academic selection revision](V2_ACADEMIC_SELECTION.md) is the current planning baseline. It contains a verified 33-PDF incremental manifest, a 110-PDF source-scope queue, and a 22-workbook structured selection. The frozen V1 baseline and the Phase 1 and Phase 1B evidence remain the reference for reconciliation. Phase 2 authorizes private local sampled-page work within documented source terms. ENSIA transfer and execution depend on the gates below.
 
 | Phase | Where | Work and exit criteria |

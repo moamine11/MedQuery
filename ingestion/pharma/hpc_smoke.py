@@ -12,7 +12,6 @@ import subprocess
 import sys
 
 from ingestion import hpc_v2
-from ingestion.chunking import read_jsonl
 from ingestion.extraction.config import file_hash, load_profile, local_tools
 
 COLLECTION = "synthetic_phase3"
@@ -92,6 +91,8 @@ def ocr_dependencies(profile, *, strict):
 
 
 def compare_vectors(cpu_path, cuda_path):
+    from ingestion.chunking import read_jsonl
+
     def by_chunk(path):
         rows = read_jsonl(path / "chunk_embeddings.jsonl")
         result = {row["chunk_id"]: row for row in rows}
@@ -122,6 +123,8 @@ def compare_vectors(cpu_path, cuda_path):
 
 
 def smoke(output, tokenizer, *, workers=3, local_cpu=False):
+    from ingestion.chunking import read_jsonl
+
     if output.is_symlink():
         raise ValueError("Use a dedicated, non-symlink workspace")
     output = output.resolve()
@@ -186,7 +189,7 @@ def smoke(output, tokenizer, *, workers=3, local_cpu=False):
         if not local_cpu:
             cpu_path = run_dir / "embed_cpu"
             subprocess.run([
-                sys.executable, "-m", "ingestion", "embed", "--input", str(run_dir / "chunk"),
+                sys.executable, "-m", "ingestion.ensia_stages", "embed", "--input", str(run_dir / "chunk"),
                 "--output", str(cpu_path), "--model", hpc_v2.MODEL, "--revision", hpc_v2.REVISION,
                 "--device", "cpu", "--local-files-only",
             ], cwd=hpc_v2.ROOT, env=hpc_v2.runtime_environment(), check=True)

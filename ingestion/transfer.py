@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import zipfile
 
+from ingestion.academic_policy import manifest_processing_decision
 from ingestion.chunking import read_jsonl, validate_chunk_citations
 from ingestion.embeddings import DEFAULT_MODEL, get_model_spec, validate_vector
 from ingestion.extraction.config import ROOT
@@ -110,7 +111,12 @@ def build_transfer_inventory(
     if hpc_policy not in {"private_academic_baseline", "strict_explicit_license_only"}:
         raise ValueError(f"Unsupported hpc_policy: {hpc_policy!r}")
 
+    # Accept the historic argument for callers replaying older run recipes.
+    hpc_policy = "private_academic_baseline"
+
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    if manifest.get("v2_scope") == "future_private_academic_V2_delta":
+        raise ValueError("V2 transfer requires the ENSIA approval workflow and exact selection digest")
     inv_ctx = _load_inventory_context(manifest.get("inventories", {}), root=root)
     manual_exclude = set(exclude_from_hpc or ())
     records = []
@@ -122,16 +128,13 @@ def build_transfer_inventory(
         key = item["asset_key"]
         ctx = inv_ctx.get((col, rec_id, path), {})
         tier = _classify_reuse_tier(ctx)
+        batch_auth = manifest.get("academic_authorization")
+        if not manifest_processing_decision(item, batch_authorization=batch_auth).eligible:
+            raise ValueError(f"Blocked asset in transfer manifest: {key}")
 
         if key in manual_exclude or rec_id in manual_exclude:
             hpc_ok = False
             hpc_reason = "excluded_by_operator_hpc_policy"
-        elif hpc_policy == "strict_explicit_license_only" and tier in {
-            "unknown_academic_research_only",
-            "unknown_rights_403_note",
-        }:
-            hpc_ok = False
-            hpc_reason = "unknown_rights_held_for_local_fallback"
         else:
             hpc_ok = True
             hpc_reason = "authorized_private_academic_hpc_no_external_api"

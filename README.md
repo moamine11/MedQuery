@@ -24,7 +24,7 @@ MedQuery is a local-first multilingual (`fr`, `en`, `ar`) ingestion, extraction,
 ├── database/
 │   ├── SCHEMA.md                    # Database schema and retrieval/publication rules
 │   ├── connection.py                # Lazy psycopg connection helper
-│   └── migrations/                  # 001_core.sql, 002_publication.sql
+│   └── migrations/                  # Core schema, publication and academic processing
 ├── ingestion/
 │   ├── __main__.py                  # CLI: inspect, validate, reconcile, extract, chunk, embed, load
 │   ├── adapters.py, intake.py, metadata.py, pipeline.py, reconciliation.py, treatment_protocols.py
@@ -48,6 +48,8 @@ MedQuery is a local-first multilingual (`fr`, `en`, `ar`) ingestion, extraction,
 ## Local Setup & Dataset Placement
 
 ### 1. Place Authorized Datasets Locally
+
+Use the [academic asset policy](docs/ACADEMIC_ASSET_POLICY.md) and [data collection plan](docs/ingestion/DATA_COLLECTION_PLAN.md) for intake and review. The project owner's standing declaration covers complete private academic processing of designated inputs, including sources with unverified license metadata.
 
 Store raw collections strictly under the Git-ignored `data/raw/` directory (never commit PDFs or `.env` files):
 
@@ -73,7 +75,7 @@ docker compose up -d --wait
 cat database/migrations/[0-9]*.sql | docker compose exec -T postgres psql -X -U medical_user -d medical_rag -v ON_ERROR_STOP=1
 ```
 
-Compose exposes PostgreSQL on `127.0.0.1:5433` by default. See [database/SCHEMA.md](database/SCHEMA.md) for schema details.
+For a restored schema with migrations 001 and 002, apply `database/migrations/005_academic_processing_decisions.sql` and `database/migrations/007_academic_authorization_contract.sql` before using the current ingestion loader. Compose exposes PostgreSQL on `127.0.0.1:5433` by default. See [database/SCHEMA.md](database/SCHEMA.md) for schema details.
 
 ---
 
@@ -110,7 +112,9 @@ For full-scale GPU/HPC execution via Kubeflow JupyterLab, see [notebooks/full_in
 The complete suite requires Docker and the project Python environment. It starts a disposable pgvector database and runs database tests in rolled-back transactions.
 
 ```sh
-tests/run_isolated.sh
+PYTHONDONTWRITEBYTECODE=1 bash tests/run_isolated.sh
+# Also verify 004 -> 005/006 -> 007/008 forward migrations and replay idempotency:
+PYTHONDONTWRITEBYTECODE=1 MEDQUERY_TEST_UPGRADE=1 bash tests/run_isolated.sh
 ```
 
 ---

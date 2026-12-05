@@ -1,5 +1,7 @@
 # MedQuery V2 academic selection
 
+This page records the frozen 2 December planning revision. Use the [academic asset policy](../ACADEMIC_ASSET_POLICY.md) and the [updated audit and selection](ACADEMIC_ASSET_AUDIT_2026-12-03.md) for current local reprocessing.
+
 **Reviewed 2 December 2026.** The revised academic shortlist contains **143 readable PDF assets**. The executable-format delta contains **33 assets and 1,669 physical pages**. The other **110** have a specific permission-scope question. The structured plan selects **22 pharmaceutical workbooks, 74 worksheets and 141,367 record-like source rows**. Phase 2 and ENSIA transfer require separate authorization.
 
 ## Inventory and permission evidence

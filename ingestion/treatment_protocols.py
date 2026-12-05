@@ -1,8 +1,11 @@
 """Metadata adapter for the Treatment Protocols collection (Collection 2)."""
 
-from pathlib import PurePosixPath
+import json
+from pathlib import Path, PurePosixPath
+import re
 
-from .intake import discover
+from .academic_policy import OWNER_DECLARATION
+from .intake import IntakeError, discover, open_local
 
 # Cover-verified metadata overrides for Tier 1 (Official Algeria) and Tier 2 (International).
 # Missing URLs and missing copy_log.csv provenance remain explicitly unresolved.
@@ -303,7 +306,70 @@ TIER12_OVERRIDES = {
 }
 
 
-def educational_record(rel_path, specialty, filename, category):
+_OWNER_PROVENANCE = frozenset({
+    "supplied_local", "teammate_handoff_local", "owner_supplied", "owner_designated",
+})
+_SUPERVISOR_PROVENANCE = frozenset({
+    "supervisor_supplied", "professor_supplied", "supervisor_designated",
+})
+_EXTERNAL_PREFIXES = ("external", "unsolicited", "unverified", "third_party")
+
+
+def _norm_token(value):
+    return re.sub(r"[\s-]+", "_", value.strip().casefold()) if isinstance(value, str) else ""
+
+
+def _load_provenance_spec(root, metadata, provenance):
+    if metadata is not None:
+        if isinstance(metadata, (dict, str)) or metadata is False:
+            return metadata
+        path = Path(metadata)
+        return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        with open_local(root, ["metadata", "provenance.json"]) as stream:
+            return json.loads(stream.read().decode("utf-8-sig"))
+    except IntakeError as error:
+        if error.code != "missing_file":
+            raise
+    return provenance
+
+
+def _resolve_tp_authorization(spec, tier, rel_path):
+    """Resolve standing academic authorization from provenance, never from TIER12_OVERRIDES."""
+    if tier and _norm_token(tier).startswith(_EXTERNAL_PREFIXES):
+        return None, _norm_token(tier)
+    if isinstance(spec, dict):
+        entry = (spec.get("files") or {}).get(rel_path) if isinstance(spec.get("files"), dict) else None
+        active = entry if isinstance(entry, dict) else spec
+        if active.get("authorized") is False or active.get("owner_supplied") is False or active.get("owner_designated") is False:
+            return None, _norm_token(active.get("origin") or active.get("acquisition_method")) or None
+        if isinstance(active.get("academic_authorization"), dict):
+            return dict(active["academic_authorization"]), _norm_token(
+                active.get("origin") or active.get("acquisition_method")
+            ) or "teammate_handoff_local"
+        if any(k in active for k in ("authorization_status", "authorization_basis", "usage_scope", "academic_processing_allowed")):
+            return {k: active[k] for k in (
+                "authorization_status", "authorization_basis", "usage_scope", "academic_processing_allowed",
+                "license_status", "public_redistribution_rights", "commercial_use",
+            ) if k in active}, _norm_token(active.get("origin") or active.get("acquisition_method")) or None
+        raw = active.get("origin") or active.get("provenance") or active.get("acquisition_method")
+        if active.get("supervisor_supplied") is True or active.get("professor_supplied") is True:
+            raw = raw or "supervisor_supplied"
+        elif active.get("owner_supplied") is True or active.get("owner_designated") is True:
+            raw = raw or "owner_supplied"
+        spec = raw
+
+    token = _norm_token(spec)
+    if not token or token.startswith(_EXTERNAL_PREFIXES):
+        return None, token or None
+    if token in _SUPERVISOR_PROVENANCE:
+        return {**OWNER_DECLARATION, "authorization_basis": "SUPERVISOR_AUTHORIZATION"}, token
+    if token in _OWNER_PROVENANCE:
+        return dict(OWNER_DECLARATION), token
+    return None, token
+
+
+def educational_record(rel_path, specialty, filename, category, *, auth=None, acq_method="teammate_handoff_local"):
     """Build a held educational metadata record from a Tier 3 path without inventing dates or URLs."""
     stem = PurePosixPath(filename).stem
     lang = "fr"
@@ -315,7 +381,19 @@ def educational_record(rel_path, specialty, filename, category):
         stem, lang = stem[:-3], "ar"
     title_slug = stem.removeprefix("edu_").replace("_", " — ").replace("-", " ")
     record_id = "MQ-TP-EDU-" + stem.removeprefix("edu_").upper().replace("_", "-")
-    return {
+    asset = {
+        "path": rel_path,
+        "role": "primary",
+        "label": filename,
+    }
+    if acq_method:
+        asset["acquisition"] = {
+            "method": acq_method,
+            "evidence_note": "Original Drive copy_log.csv and acquisition URL unavailable in Collection 2 handoff.",
+        }
+    if auth is not None:
+        asset["academic_authorization"] = dict(auth)
+    record = {
         "schema_version": 1,
         "record_id": record_id,
         "categories": [category],
@@ -325,18 +403,14 @@ def educational_record(rel_path, specialty, filename, category):
         "document_type": "educational_material",
         "authority": "educational",
         "intake_review": "hold",
+        "intake_review_reason": "educational_tier_excluded_from_v1",
         "applicability": {
             "geography": "unknown",
             "population": "unknown",
             "scope_text": "Medical student curriculum material; excluded from initial clinical extraction and indexing scope.",
         },
         "topics": [{"vocabulary": "medquery_treatment_specialty", "code": specialty, "label": specialty.replace("_", " ").title()}],
-        "assets": [{
-            "path": rel_path,
-            "role": "primary",
-            "label": filename,
-            "acquisition": {"method": "teammate_handoff_local", "evidence_note": "Original Drive copy_log.csv and acquisition URL unavailable in Collection 2 handoff."},
-        }],
+        "assets": [asset],
         "evidence": [{"field": "folder_tier_and_filename", "locator": rel_path}],
         "adapter_context": {
             "tier": "3_educational_Algeria",
@@ -346,37 +420,58 @@ def educational_record(rel_path, specialty, filename, category):
             "copy_log_status": "missing_unknown",
         },
     }
+    if auth is not None:
+        record["academic_authorization"] = dict(auth)
+    return record
 
 
-def treatment_protocols(root, metadata, category):
+def treatment_protocols(root, metadata, category, *, provenance="teammate_handoff_local"):
     """Yield (source locator, canonical candidate) pairs for Collection 2."""
+    provenance_spec = _load_provenance_spec(root, metadata, provenance)
     for rel_path in discover(root):
         parts = PurePosixPath(rel_path).parts
         tier = parts[0] if len(parts) > 1 else ""
         specialty = parts[1] if len(parts) > 2 else ""
         filename = parts[-1]
+        auth, acq_method = _resolve_tp_authorization(provenance_spec, tier, rel_path)
         if rel_path in TIER12_OVERRIDES:
             spec = TIER12_OVERRIDES[rel_path]
+            asset = {
+                "path": rel_path,
+                "role": "primary",
+                "label": spec["title"],
+            }
+            if acq_method:
+                asset["acquisition"] = {
+                    "method": acq_method,
+                    "evidence_note": "Acquisition URL absent in Collection 2 handoff; see collection report for repository hosts.",
+                }
+            if auth is not None:
+                asset["academic_authorization"] = dict(auth)
             record = {
                 "schema_version": 1,
                 "categories": [category],
                 "intake_review": "pending",
                 "topics": [{"vocabulary": "medquery_treatment_specialty", "code": specialty, "label": specialty.replace("_", " ").title()}],
-                "assets": [{
-                    "path": rel_path,
-                    "role": "primary",
-                    "label": spec["title"],
-                    "acquisition": {"method": "teammate_handoff_local", "evidence_note": "Acquisition URL absent in Collection 2 handoff; see collection report for repository hosts."},
-                }],
+                "assets": [asset],
                 "evidence": spec.get("evidence", [{"field": "cover_and_tier_folder", "locator": rel_path}]),
                 **{k: v for k, v in spec.items() if k not in ("evidence", "adapter_context")},
                 "adapter_context": {"tier": tier, "specialty_folder": specialty, **spec.get("adapter_context", {})},
             }
+            if auth is not None:
+                record["academic_authorization"] = dict(auth)
             yield f"path:{rel_path}", record
         elif tier == "3_educational_Algeria":
-            yield f"path:{rel_path}", educational_record(rel_path, specialty, filename, category)
+            yield f"path:{rel_path}", educational_record(
+                rel_path, specialty, filename, category, auth=auth, acq_method=acq_method
+            )
         else:
-            yield f"path:{rel_path}", {
+            asset = {"path": rel_path, "role": "primary"}
+            if acq_method:
+                asset["acquisition"] = {"method": acq_method}
+            if auth is not None:
+                asset["academic_authorization"] = dict(auth)
+            record = {
                 "schema_version": 1,
                 "record_id": f"MQ-TP-UNCLASSIFIED-{PurePosixPath(filename).stem.upper()}",
                 "categories": [category],
@@ -385,7 +480,12 @@ def treatment_protocols(root, metadata, category):
                 "issuer": {"name": "Unresolved Collection 2 Source", "kind": "unknown"},
                 "document_type": "unknown",
                 "authority": "unknown",
-                "intake_review": "hold",
-                "assets": [{"path": rel_path, "role": "primary"}],
+                "intake_review": "pending",
+                "assets": [asset],
                 "evidence": [{"field": "discovery_only", "locator": rel_path}],
             }
+            if tier or specialty:
+                record["adapter_context"] = {k: v for k, v in (("tier", tier), ("specialty_folder", specialty)) if v}
+            if auth is not None:
+                record["academic_authorization"] = dict(auth)
+            yield f"path:{rel_path}", record

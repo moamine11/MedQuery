@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pymupdf
 
 from experiments.extraction.engines import pdf_box, result, word
+from ingestion.academic_policy import OWNER_DECLARATION
 from ingestion.extraction.assemble import finalize_asset, margin_signature
 from ingestion.extraction.config import file_hash, fingerprint, load_profile
 from ingestion.extraction.layout import order_lines, printed_label, valid_box
@@ -98,6 +99,7 @@ class GeometryAndRoutingTests(unittest.TestCase):
             "asset_key": "asset", "record_id": "rec", "sha256": "a" * 64,
             "collection_root": ".", "collection": "test", "asset_path": "test.pdf",
             "asset_role": "primary", "pages": 8, "bytes": 10, "language": "fr",
+            "academic_authorization": dict(OWNER_DECLARATION),
             "v2_sample_pages": [2, 4],
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -289,14 +291,15 @@ class CheckpointTests(unittest.TestCase):
         from ingestion.metadata import validate
         inventory = self.directory / "inventory.jsonl"
         inputs = [record("hold", intake_review="hold"), record("blocked", reuse={"use_status": "prohibited"}),
-                  record("ok")]
+                  record("unauth"),
+                  record("ok", academic_authorization=dict(OWNER_DECLARATION))]
         rows = [{"collection": "treatment_protocols", "validation_state": "valid", "metadata": validate(r)[0],
-                 "observations": {r["assets"][0]["path"]: {"bytes": 10, "pages": 3, "sha256": "a"*64}}}
-                for r in inputs]
+                 "observations": {r["assets"][0]["path"]: {"bytes": 10, "pages": 3, "sha256": hex(i)[2:]*64}}}
+                for i, r in enumerate(inputs, start=1)]
         inventory.write_text("".join(json.dumps(row) + "\n" for row in rows))
-        assets, excluded = select(inventory, None, ["hold", "blocked", "ok"], ["1-2"])
+        assets, excluded = select(inventory, None, ["hold", "blocked", "unauth", "ok"], ["1-2"])
         self.assertEqual([a.selected_pages for a in assets], [(1,2)])
-        self.assertEqual({x["asset_key"] for x in excluded}, {"hold", "blocked"})
+        self.assertEqual({x["asset_key"] for x in excluded}, {"hold", "blocked", "unauth"})
         with self.assertRaises(ValueError):
             page_numbers("2-4", 3)
 

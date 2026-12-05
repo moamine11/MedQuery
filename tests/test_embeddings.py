@@ -3,6 +3,8 @@
 import hashlib
 import json
 import math
+import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -102,6 +104,77 @@ class EmbeddingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeding max_seq_length=512"):
             LocalE5Encoder.check_lengths(fake, ["passage: too long"])
 
+    def test_offline_loads_pinned_tokenizer_and_model(self):
+        import torch
+        from huggingface_hub import constants
+        from tokenizers import Tokenizer
+        from tokenizers.models import WordLevel
+        from tokenizers.pre_tokenizers import Whitespace
+        from transformers import BertConfig, BertModel, PreTrainedTokenizerFast
+
+        spec = get_model_spec(DEFAULT_MODEL)
+        chunks = self._sample_chunks()
+        formatted = [format_passage_input(row["retrieval_text"], spec) for row in chunks]
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            repo = cache / "models--intfloat--multilingual-e5-small"
+            snapshot = repo / "snapshots" / spec["model_revision"]
+            snapshot.mkdir(parents=True)
+            # A fast vocabulary above 100k exercises the faulty Transformers 4.57.3 path.
+            vocab = {f"token-{i}": i for i in range(100_001)}
+            vocab.update({"[UNK]": len(vocab), "[PAD]": len(vocab) + 1})
+            backend = Tokenizer(WordLevel(vocab, unk_token="[UNK]"))
+            backend.pre_tokenizer = Whitespace()
+            PreTrainedTokenizerFast(
+                tokenizer_object=backend, unk_token="[UNK]", pad_token="[PAD]",
+            ).save_pretrained(snapshot)
+            model = BertModel(BertConfig(
+                vocab_size=len(vocab), hidden_size=4, num_hidden_layers=1,
+                num_attention_heads=1, intermediate_size=8,
+            ))
+            model.save_pretrained(snapshot)
+            config_path = snapshot / "config.json"
+            config = json.loads(config_path.read_text())
+            config["transformers_version"] = "4.29.0"  # Same detection path as V1's BERT config.
+            config_path.write_text(json.dumps(config))
+            (repo / "refs").mkdir()
+            (repo / "refs/main").write_text("0" * 40)
+
+            no_network = AssertionError("Offline E5 initialization attempted network access")
+            with (
+                patch.object(constants, "HF_HUB_CACHE", str(cache)),
+                patch("huggingface_hub.model_info", side_effect=no_network),
+                patch.object(socket.socket, "connect", side_effect=no_network),
+                patch.object(socket, "getaddrinfo", side_effect=no_network),
+            ):
+                for hub_offline in (False, True):
+                    with (
+                        self.subTest(hub_offline=hub_offline),
+                        patch.dict(os.environ, {"HF_HUB_OFFLINE": str(int(hub_offline))}),
+                        patch.object(constants, "HF_HUB_OFFLINE", hub_offline),
+                    ):
+                        encoder = LocalE5Encoder(spec, local_files_only=not hub_offline, device="cpu")
+                        self.assertEqual(encoder.spec, spec)
+                        self.assertEqual(encoder.tokenizer.vocab_size, len(vocab))
+                        self.assertEqual(
+                            encoder.tokenizer(formatted)["input_ids"],
+                            [row.ids for row in backend.encode_batch(formatted)],
+                        )
+                        self.assertEqual(encoder.model.device.type, "cpu")
+                        self.assertFalse(encoder.model.training)
+                        torch.testing.assert_close(
+                            encoder.model.get_input_embeddings().weight,
+                            model.get_input_embeddings().weight,
+                            rtol=0, atol=0,
+                        )
+
+                (snapshot / "model.safetensors").unlink()
+                with self.assertRaisesRegex(FileNotFoundError, "Missing pinned model file"):
+                    LocalE5Encoder(spec, local_files_only=True, device="cpu")
+                with self.assertRaisesRegex(OSError, "local disk"):
+                    missing = get_model_spec(DEFAULT_MODEL, revision="1" * 40)
+                    LocalE5Encoder(missing, local_files_only=True, device="cpu")
+
     def test_embed_chunks_deterministic_caching_and_resume(self):
         spec = get_model_spec(DEFAULT_MODEL)
         chunks = self._sample_chunks()
@@ -123,6 +196,9 @@ class EmbeddingTests(unittest.TestCase):
 
             # Verify PostgreSQL-compatible model and embedding outputs.
             model_meta = json.loads((out / "embedding_model.json").read_text(encoding="utf-8"))
+            self.assertEqual(model_meta["model_name"], spec["model_name"])
+            self.assertEqual(model_meta["model_revision"], spec["model_revision"])
+            self.assertEqual(model_meta["model_config_fingerprint"], spec["model_config_fingerprint"])
             self.assertEqual(model_meta["dimensions"], 384)
             self.assertEqual(model_meta["distance_metric"], "cosine")
             self.assertFalse(model_meta["is_external"])

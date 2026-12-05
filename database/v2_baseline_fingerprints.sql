@@ -3,7 +3,7 @@
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 DO $$
 BEGIN
-    IF current_database() NOT IN ('medical_rag_v2', 'medical_rag_v2_rehearsal') THEN
+    IF current_database() NOT IN ('medical_rag_v2', 'medical_rag_v2_rehearsal', 'medical_rag_v2_pharma_staging') THEN
         RAISE EXCEPTION 'Fingerprints require an isolated V2 destination';
     END IF;
     IF EXISTS (

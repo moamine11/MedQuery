@@ -132,6 +132,18 @@ def _is_cuda_oom(exc, torch_mod):
     return isinstance(exc, RuntimeError) and "out of memory" in str(exc).lower()
 
 
+def resolve_local_snapshot(model_name, revision):
+    """Resolve a cached Hub revision without contacting the Hub."""
+    from huggingface_hub import snapshot_download
+
+    snapshot = Path(snapshot_download(repo_id=model_name, revision=revision, local_files_only=True))
+    # Hub resolves tags and refs to commit directories. Require an exact match
+    # when the caller supplied a commit, including the built-in E5 pins.
+    if not snapshot.is_dir() or (re.fullmatch(r"[0-9a-f]{40}", revision) and snapshot.name != revision):
+        raise ValueError(f"Expected cached snapshot for {model_name}@{revision}, got {snapshot}")
+    return snapshot
+
+
 @dataclass
 class LocalE5Encoder:
     """Local CPU/CUDA HuggingFace E5 encoder with non-truncating length validation and OOM recovery."""
@@ -143,6 +155,7 @@ class LocalE5Encoder:
 
     def __post_init__(self):
         import torch
+        from huggingface_hub import constants
         from transformers import AutoModel, AutoTokenizer
 
         self._torch = torch
@@ -155,16 +168,26 @@ class LocalE5Encoder:
 
         load_start = perf_counter()
         os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            self.spec["model_name"],
-            revision=self.spec["model_revision"],
-            local_files_only=self.local_files_only,
-        )
-        self.model = AutoModel.from_pretrained(
-            self.spec["model_name"],
-            revision=self.spec["model_revision"],
-            local_files_only=self.local_files_only,
-        )
+        model_name = self.spec["model_name"]
+        revision = self.spec["model_revision"]
+        local_files_only = self.local_files_only or constants.HF_HUB_OFFLINE
+        source = model_name
+        load_options = {"local_files_only": local_files_only, "revision": revision}
+        model_options = {}
+        if local_files_only:
+            # Transformers 4.57.3 can query the Hub for Mistral tags when given a repo ID.
+            # The cached directory lets both loaders use the pinned files directly.
+            snapshot = resolve_local_snapshot(model_name, revision)
+            source = str(snapshot)
+            load_options.pop("revision")
+            if revision == SUPPORTED_MODELS[model_name]["model_revision"]:
+                for filename in ("config.json", "tokenizer.json", "model.safetensors"):
+                    if not (snapshot / filename).is_file():
+                        raise FileNotFoundError(f"Missing pinned model file: {snapshot / filename}")
+                model_options["use_safetensors"] = True
+
+        self.tokenizer = AutoTokenizer.from_pretrained(source, **load_options)
+        self.model = AutoModel.from_pretrained(source, **load_options, **model_options)
         self.model.to(self.device)
         self.model.eval()
         self.load_seconds = round(perf_counter() - load_start, 4)

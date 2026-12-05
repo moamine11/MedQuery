@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from ingestion.academic_policy import OWNER_DECLARATION
 from ingestion.chunking import (
     DEFAULT_TOKENIZER_PATH,
     TokenCounter,
@@ -104,21 +105,22 @@ class SelectionConsistencyTests(unittest.TestCase):
         col2_inv = self.dir / "col2.jsonl"
         col3_inv = self.dir / "col3.jsonl"
 
+        auth = dict(OWNER_DECLARATION)
         col1_rows = [
-            self._inv_row("clinical_protocols_ministry_directives", record("PAIN-C1", "pain.pdf"), {"pain.pdf": sha_pain}),
+            self._inv_row("clinical_protocols_ministry_directives", record("PAIN-C1", "pain.pdf", academic_authorization=auth), {"pain.pdf": sha_pain}),
         ]
         col2_rows = [
-            self._inv_row("treatment_protocols", record("HAS-C2", "has.pdf"), {"has.pdf": sha_has},
+            self._inv_row("treatment_protocols", record("HAS-C2", "has.pdf", academic_authorization=auth), {"has.pdf": sha_has},
                           classification="international_clinical_candidate"),
         ]
         col3_rows = [
             # Held copy of sha_pain in Col 3 must block PAIN-C1 too!
             self._inv_row("therapeutic_guidelines", record("PAIN-C3", "pain.pdf", intake_review="hold"), {"pain.pdf": sha_pain}),
-            self._inv_row("therapeutic_guidelines", record("HAS-C3", "has.pdf"), {"has.pdf": sha_has},
+            self._inv_row("therapeutic_guidelines", record("HAS-C3", "has.pdf", academic_authorization=auth), {"has.pdf": sha_has},
                           classification="international_clinical_candidate"),
-            self._inv_row("therapeutic_guidelines", record("UNRES-C3", "unres.pdf"), {"unres.pdf": sha_unres},
+            self._inv_row("therapeutic_guidelines", record("UNRES-C3", "unres.pdf", academic_authorization=auth), {"unres.pdf": sha_unres},
                           classification="unresolved"),
-            self._inv_row("therapeutic_guidelines", record("MAIN-C3", "main.pdf", assets=[
+            self._inv_row("therapeutic_guidelines", record("MAIN-C3", "main.pdf", academic_authorization=auth, assets=[
                 {"path": "main.pdf", "role": "primary"},
                 {"path": "corr.pdf", "role": "annex", "attachment_type": "correction"},
                 {"path": "supp.pdf", "role": "annex", "attachment_type": "supplement"},

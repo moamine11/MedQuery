@@ -4,6 +4,8 @@ This guide explains how NLP and Web teammates set up and query the shared **Data
 
 ---
 
+The [academic asset policy](../ACADEMIC_ASSET_POLICY.md) governs internal local processing. The sharing figures below record the frozen V1 distribution inventory and apply to source transfer.
+
 ## 1. Sources & Governance Boundaries (Read Before Sharing)
 
 Keep these four artifact sources strictly separate:

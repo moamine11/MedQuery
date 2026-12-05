@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import resolve_v2_candidates as phase1
+from ingestion.academic_policy import OWNER_DECLARATION
 from ingestion.extraction.selection import rebase_selection_manifest
 
 FROZEN = Path("data/ingestion/v2/phase1")
@@ -417,12 +418,20 @@ def main():
     workbook_selection = read_json(FROZEN / "pharma-workbook-selection.json")
     for row in workbooks:
         row["phase1b_review"] = all_rows[row["candidate_id"]]["phase1b_review"]
+        row["academic_authorization"] = OWNER_DECLARATION
     for row in workbook_selection["planned_pilot_workbooks"]:
         row["phase1b_review"] = all_rows[row["candidate_id"]]["phase1b_review"]
-    workbook_selection.update(v2_phase="1B", processing_location="local_only_after_clearance",
-        required_evidence=["Exact Ministry release URL or written attestation and file identity",
-            "Explicit grant or documented legal basis for structured compilation reuse",
-            "Independent scope for publishing the original, compiled facts and RAG responses"])
+        row["previous_status"] = row["status"]
+        row["status"] = "selected_for_local_staging"
+    workbook_selection.update(
+        v2_phase="1B", processing_location="private_local_academic_staging",
+        academic_authorization=OWNER_DECLARATION,
+        executable_workbooks=[row["candidate_id"] for row in workbooks
+                              if not all_rows[row["candidate_id"]].get("concrete_processing_restriction")],
+        excluded_or_deferred=[row["candidate_id"] for row in workbooks
+                             if all_rows[row["candidate_id"]].get("concrete_processing_restriction")],
+        required_evidence=["Exact workbook identity, worksheet headers and observation provenance"],
+    )
     phase1.write_json(OUTPUT / "pharma-workbook-selection.json", workbook_selection)
     phase1.write_jsonl(OUTPUT / "pharma-workbook-inventory.jsonl", workbooks)
 

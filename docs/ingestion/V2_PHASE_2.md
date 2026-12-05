@@ -1,5 +1,7 @@
 # V2 Phase 2 local PDF extraction pilot
 
+The 2 December pilot record below is historical. See the [3 December audit](ACADEMIC_ASSET_AUDIT_2026-12-03.md) for current local processing and workbook staging.
+
 **Decision, 2 December 2026.** The isolated database test environment and local extraction pilot are ready for use. Keep the PDF production batch gate closed pending the document-quality checks and ENSIA authorization below. Phase 3 structured schema design and synthetic testing can proceed independently. The five-workbook real-source pilot still needs workbook/operation-specific scope, and any persisted load remains a later authorized action.
 
 ## Isolation and baseline
@@ -61,3 +63,7 @@ The ENSIA runner uses the same extraction profile and section-aware chunk interf
 6. Run each approved complete batch separately with the V2 command in the runner guide. The proposed batches have **6 / 4 / 23 PDFs** and estimated storage requirements of **16.12 / 15.14 / 17.15 GiB**, including setup and reserve. Confirm available space before every batch and track actual use. Keep checkpoints on the approved persistent volume. Use the approved return channel for the reviewed manifest, path map, checksums, runtime and verification reports, and verified extraction, chunk and embedding artifacts. Use the Group 9 member list with V2 paths, add `runtime.json` and the reviewed V2 manifest identity, and verify the member and outer checksums before accepting results or retiring the approved campus copy.
 
 The offline readiness check verified all 33 digests and page counts, all three portable selection digests, disjointness from V1 and the pinned model and tokenizer. The existing runner rejected the pending decision. Local preflight stopped at the cgroup check, so the actual ENSIA environment and CUDA path remain unverified. All 110 additional candidates remain in the private inventory for incremental batching by recorded disposition. [Readiness evidence](../../data/ingestion/v2/phase2/ensia-readiness.json) · [ENSIA runner guide](V2_ENSIA_HPC.md) · [Transfer decision](../../data/ingestion/v2/academic-revision/hpc-transfer-eligibility.json)
+
+## Phase 4A follow-up
+
+The visual review of the 12 flagged pages, bilingual annex alignment checks, WHO corrigendum and footnote findings, and oncology locator verification are recorded in the [Phase 4A extraction quality report](V2_PHASE_4A_EXTRACTION_QUALITY.md). Outstanding cell and release decisions remain held.

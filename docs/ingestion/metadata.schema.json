@@ -190,6 +190,14 @@
         }
       }
     },
+    "processing_restrictions": {
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/processing_restriction" }
+    },
+    "intake_review_reason": { "$ref": "#/$defs/text" },
+    "academic_authorization": {
+      "$ref": "#/$defs/academic_authorization"
+    },
     "reuse": {
       "$ref": "#/$defs/reuse"
     },
@@ -458,6 +466,35 @@
         }
       }
     },
+    "processing_restriction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "scope", "basis", "locator"],
+      "properties": {
+        "code": { "enum": ["access_control", "clinical_safety", "clinical_currency", "confidentiality",
+          "concrete_processing_restriction", "relevance", "scientific_reliability", "technical_integrity"] },
+        "scope": { "const": "INTERNAL_NON_COMMERCIAL_ACADEMIC_RESEARCH" },
+        "basis": { "$ref": "#/$defs/text" },
+        "locator": { "$ref": "#/$defs/text" }
+      }
+    },
+    "academic_authorization": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "authorization_status": { "$ref": "#/$defs/text" },
+        "authorization_basis": { "$ref": "#/$defs/text" },
+        "usage_scope": { "$ref": "#/$defs/text" },
+        "academic_processing_allowed": { "type": "boolean" },
+        "license_status": { "type": ["string", "null"] },
+        "public_redistribution_rights": { "type": ["string", "null"] },
+        "commercial_use": { "type": ["string", "null"] },
+        "authority_reference": { "$ref": "#/$defs/text" },
+        "scope_reference": { "$ref": "#/$defs/text" },
+        "approved_on": { "$ref": "#/$defs/date" },
+        "note": { "$ref": "#/$defs/text" }
+      }
+    },
     "reuse": {
       "type": "object",
       "additionalProperties": false,
@@ -468,14 +505,25 @@
         "external_embedding_status": {
           "$ref": "#/$defs/permission"
         },
+        "unverified_legacy_claims": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "use_status": { "const": "allowed" },
+            "external_embedding_status": { "const": "allowed" }
+          }
+        },
+        "publisher_license_status": { "type": "string" },
+        "public_redistribution_status": { "$ref": "#/$defs/permission" },
+        "commercial_reuse_status": { "$ref": "#/$defs/permission" },
         "license_code": {
-          "$ref": "#/$defs/text"
+          "type": ["string", "null"]
         },
         "license_url": {
-          "$ref": "#/$defs/url"
+          "type": ["string", "null"]
         },
         "license_note": {
-          "$ref": "#/$defs/text"
+          "type": ["string", "null"]
         },
         "evidence_url": {
           "$ref": "#/$defs/url"
@@ -673,6 +721,14 @@
               "$ref": "#/$defs/text"
             }
           }
+        },
+        "processing_restrictions": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/processing_restriction" }
+        },
+        "intake_review_reason": { "$ref": "#/$defs/text" },
+        "academic_authorization": {
+          "$ref": "#/$defs/academic_authorization"
         },
         "reuse": {
           "$ref": "#/$defs/reuse"

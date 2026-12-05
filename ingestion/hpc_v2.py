@@ -12,8 +12,8 @@ import shutil
 import subprocess
 import sys
 
+from ingestion.academic_policy import manifest_processing_decision
 from ingestion.extraction.config import ROOT, THREAD_VARS, file_hash, load_profile
-from ingestion.extraction.selection import rebase_selection_manifest, verify_manifest_assets
 from ingestion.intake import IntakeError, asset_parts
 
 MODEL = "intfloat/multilingual-e5-small"
@@ -139,12 +139,14 @@ def approved_assets(selection, approval, selection_sha):
     if not approved or len(approved) != len(ready):
         raise ValueError("Provide a nonempty and unique list of assets cleared for ENSIA")
     matches = {}
+    batch_auth = selection.get("academic_authorization")
     for item in selection["eligible_assets"]:
         key = item["asset_key"]
         if key not in approved:
             continue
         if (key in matches or not item["record_id"].startswith("MQ-V2-") or item.get("v2_pilot_only") is not False
                 or item["collection"] not in COLLECTIONS or item["sha256"] != approved[key]
+                or not manifest_processing_decision(item, batch_authorization=batch_auth).eligible
                 or item["v2_hpc"]["private_academic_hpc_processing"] != "conditional_private_academic"):
             raise ValueError(f"Outside the approved V2 delta: {key}")
         matches[key] = item
@@ -158,8 +160,8 @@ def approved_assets(selection, approval, selection_sha):
 
 
 def runtime_environment():
-    setup = ROOT.parent / "setup"
-    return {
+    setup = Path(os.environ.get("MEDQUERY_ENSIA_SETUP", ROOT.parent / "setup"))
+    settings = {
         "HF_HOME": str(ROOT.parent / "hf_cache"),
         "PHASE3_TESSDATA": str(setup / "tessdata"),
         "PHASE3_DOCLING_PYTHON": str(setup / "docling-venv/bin/python"),
@@ -167,6 +169,7 @@ def runtime_environment():
         "PHASE3_PADDLE_PYTHON": str(setup / "paddle-venv/bin/python"),
         "PHASE3_PADDLE_MODELS": str(ROOT / "data/ingestion/phase3/setup/paddle_models"),
         **os.environ,
+        "PATH": f"{setup / 'ocr-tools/bin'}:{os.environ.get('PATH', '')}",
         **dict.fromkeys(THREAD_VARS, "1"),
         "TOKENIZERS_PARALLELISM": "false",
         "HF_HUB_OFFLINE": "1",
@@ -175,11 +178,15 @@ def runtime_environment():
         "PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK": "True",
     }
 
+    settings.pop("MEDQUERY_COLLECTION_ROOTS", None)
+    return settings
 
-def check_pages(pages, assets):
+
+def check_pages(pages, assets, *, sample_pages=None):
     expected = Counter(
         (key, item["record_id"], item["sha256"], page)
-        for key, item in assets.items() for page in range(1, item["pages"] + 1)
+        for key, item in assets.items()
+        for page in (sample_pages[key] if sample_pages is not None else range(1, item["pages"] + 1))
     )
     observed = Counter(
         (page["asset_key"], page["record_id"], page["asset_sha256"], page["physical_page"])
@@ -193,14 +200,10 @@ def check_pages(pages, assets):
         raise ValueError(f"Review failed or unreadable pages before chunking: {unreadable}")
 
 
-def run_delta(args, profile, selection, selection_bytes, assets, run_dir, *, device="cuda"):
-    if device != "cuda" and not (device == "cpu" and selection.get("v2_scope") == "synthetic_smoke"):
-        raise ValueError("The V2 runner requires CUDA for approved corpus inputs")
-    from ingestion.chunking import read_jsonl, validate_chunk_citations
-    from ingestion.embeddings import get_model_spec, validate_vector
-    from ingestion.transfer import verify_phase9_outputs
+def prepare_delta(raw_root, selection, selection_bytes, assets, run_dir):
+    from ingestion.extraction.selection import rebase_selection_manifest, verify_manifest_assets
 
-    raw_root = args.raw_root.resolve()
+    raw_root = raw_root.resolve()
     roots = {col: raw_root / col for col in {item["collection"] for item in assets.values()}}
     for item in assets.values():
         root = roots[item["collection"]]
@@ -221,62 +224,163 @@ def run_delta(args, profile, selection, selection_bytes, assets, run_dir, *, dev
     if not verified["ok"]:
         raise ValueError(f"Approved corpus verification failed: {verified['issues']}")
 
-    tokenizer = args.tokenizer.resolve()
-    if file_hash(tokenizer) != TOKENIZER_SHA:
-        raise ValueError("Tokenizer does not match the pinned V1 tokenizer SHA-256")
-
-    dirs = {stage: run_dir / stage for stage in ("extract", "chunk", "embed")}
-    for directory in dirs.values():
+    for stage in ("extract", "chunk", "embed"):
+        directory = run_dir / stage
         if directory.resolve() != directory:
             raise ValueError(f"Run directory must stay within the V2 output root: {directory}")
-    env = runtime_environment()
+    return manifest
 
-    def stage(name, *options):
-        subprocess.run([sys.executable, "-m", "ingestion", name, *map(str, options)],
-                       cwd=ROOT, env=env, check=True)
 
-    stage("extract", "--selection-manifest", manifest, "--profile", PROFILE, "--workers", profile["workers"],
-          "--resume", "--output", dirs["extract"])
-    pages = read_jsonl(dirs["extract"] / "pages.jsonl")
-    check_pages(pages, assets)
+def run_stage(name, *options, python=sys.executable):
+    subprocess.run([str(python), "-m", "ingestion.ensia_stages", name, *map(str, options)],
+                   cwd=ROOT, env=runtime_environment(), check=True)
 
-    stage("chunk", "--input", dirs["extract"], "--output", dirs["chunk"], "--tokenizer", tokenizer,
-          "--strategy", "section_aware", "--min-tokens", 300, "--target-tokens", 380, "--max-tokens", 450)
-    chunks = read_jsonl(dirs["chunk"] / "chunks.jsonl")
+
+def extract_delta(manifest, output, profile, assets, *, python=sys.executable, sample_pages=None):
+    filters = [
+        option for key, numbers in (sample_pages or {}).items()
+        for option in ("--pages", f"{key}:" + ",".join(map(str, numbers)))
+    ]
+    run_stage("extract", "--selection-manifest", manifest, "--profile", PROFILE, "--workers", profile["workers"],
+              "--resume", "--output", output, *filters, python=python)
+    if Path(python) != Path(sys.executable):
+        subprocess.run([str(python), "-c", """import json, sys
+from pathlib import Path
+from ingestion.chunking import read_jsonl
+from ingestion.hpc_v2 import check_pages
+check_pages(read_jsonl(Path(sys.argv[1])), json.loads(sys.argv[2]), sample_pages=json.loads(sys.argv[3]))""",
+                        str(output / "pages.jsonl"), json.dumps(assets), json.dumps(sample_pages)],
+                       cwd=ROOT, check=True)
+    else:
+        from ingestion.chunking import read_jsonl
+
+        check_pages(read_jsonl(output / "pages.jsonl"), assets, sample_pages=sample_pages)
+
+
+def chunk_delta(extract, output, tokenizer, assets, *, python=sys.executable):
+    if file_hash(tokenizer) != TOKENIZER_SHA:
+        raise ValueError("Tokenizer does not match the pinned V1 tokenizer SHA-256")
+    run_stage("chunk", "--input", extract, "--output", output, "--tokenizer", tokenizer,
+              "--strategy", "section_aware", "--min-tokens", 300, "--target-tokens", 380, "--max-tokens", 450,
+              python=python)
+    if Path(python) != Path(sys.executable):
+        subprocess.run([str(python), "-c", """import json, sys
+from pathlib import Path
+from ingestion.hpc_v2 import verify_chunks
+verify_chunks(Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3]))""",
+                        str(extract), str(output), json.dumps(assets)], cwd=ROOT, check=True)
+    else:
+        verify_chunks(extract, output, assets)
+
+
+def verify_chunks(extract, output, assets):
+    from ingestion.chunking import read_jsonl
+
+    pages = read_jsonl(extract / "pages.jsonl")
+    chunks = read_jsonl(output / "chunks.jsonl")
     allowed = {(key, item["record_id"], item["sha256"]) for key, item in assets.items()}
     if not chunks or any((c["asset_key"], c["record_id"], c["asset_sha256"]) not in allowed for c in chunks):
         raise ValueError("Chunks are empty or outside the approved V2 delta")
-    if issues := validate_chunk_citations(chunks, pages):
-        raise ValueError(f"Chunk citations failed before embedding: {issues[:10]}")
-    summary = read_json(dirs["chunk"] / "chunk_summary.json")
+    verify_provenance(pages, chunks, output)
+    summary = read_json(output / "chunk_summary.json")
     if (summary["strategy"] != "section_aware" or summary["tokenizer_fingerprint"] != TOKENIZER_SHA[:16]
             or summary["params"] != {"min_tokens": 300, "target_tokens": 380, "max_tokens": 450, "overlap_tokens": 0}):
         raise ValueError("Chunk representation differs from V1")
 
-    stage("embed", "--input", dirs["chunk"], "--output", dirs["embed"], "--model", MODEL,
-          "--revision", REVISION, "--device", device, "--gpu-batch-size", args.gpu_batch_size,
-          "--no-cpu-fallback", "--local-files-only")
+
+def verify_provenance(pages, chunks, output):
+    from ingestion.chunking import ACCEPTED_KINDS, read_jsonl, validate_chunk_citations
+
+    if issues := validate_chunk_citations(chunks, pages):
+        raise ValueError(f"Invalid citation geometry or source offsets: {issues[:10]}")
+    page_map, blocks = {}, {}
+    for page in pages:
+        key = page["asset_key"], page["physical_page"]
+        page_map[key] = page
+        blocks[key] = {block["block_key"]: block for block in page["blocks"]}
+        previous_end = 0
+        normalized, source = page["normalized_text"], page["source_text"]
+        for segment in page["normalization_map"]:
+            start, end = segment["normalized_start"], segment["normalized_end"]
+            left, right = segment["source_start"], segment["source_end"]
+            if (start != previous_end or not start < end <= len(normalized)
+                    or not 0 <= left < right <= len(source)
+                    or (segment["mode"] == "identity" and normalized[start:end] != source[left:right])):
+                raise ValueError(f"Invalid normalization map: {key}")
+            previous_end = end
+        if previous_end != len(normalized):
+            raise ValueError(f"Incomplete normalization map: {key}")
+    flat = []
+    for chunk in chunks:
+        for span in chunk["spans"]:
+            key = chunk["asset_key"], span["physical_page"]
+            page = page_map[key]
+            block = blocks[key].get(span["source_anchor"])
+            if (page["asset_sha256"] != chunk["asset_sha256"] or page["record_id"] != chunk["record_id"]
+                    or span["printed_page_label"] != page["printed_page_label"]
+                    or not block or block["status"] != "extracted" or block["kind"] not in ACCEPTED_KINDS
+                    or not block["char_start"] <= span["char_start"] < span["char_end"] <= block["char_end"]
+                    or page["source_text"][block["char_start"]:block["char_end"]] != block["text"]):
+                raise ValueError(f"Invalid or held citation source for {chunk['chunk_id']}/{span['span_no']}")
+            flat.append({"chunk_id": chunk["chunk_id"], "asset_key": chunk["asset_key"], **span})
+    if read_jsonl(output / "chunk_spans.jsonl") != flat:
+        raise ValueError("Flattened citation spans differ from the chunk citations")
+    return len(flat)
+
+
+def embed_delta(chunk, output, device, batch_size, *, python=sys.executable):
+    run_stage("embed", "--input", chunk, "--output", output, "--model", MODEL,
+              "--revision", REVISION, "--device", device, "--gpu-batch-size", batch_size,
+              "--no-cpu-fallback", "--local-files-only", python=python)
+
+
+def verify_delta(manifest, extract, chunk, embeddings, device, report_path):
+    from ingestion.chunking import read_jsonl
+    from ingestion.embeddings import get_model_spec, validate_vector
+    from ingestion.transfer import verify_phase9_outputs
+
     spec = get_model_spec(MODEL, revision=REVISION)
-    model = read_json(dirs["embed"] / "embedding_model.json")
-    embed = read_json(dirs["embed"] / "embedding_summary.json")
-    report = verify_phase9_outputs(manifest, dirs["extract"], dirs["chunk"], dirs["embed"], expected_model=MODEL)
+    model = read_json(embeddings / "embedding_model.json")
+    embed = read_json(embeddings / "embedding_summary.json")
+    report = verify_phase9_outputs(manifest, extract, chunk, embeddings, expected_model=MODEL)
+    report["verified_citation_spans"] = verify_provenance(
+        read_jsonl(extract / "pages.jsonl"), read_jsonl(chunk / "chunks.jsonl"), chunk)
     report["expected_model_matches"] = all(model.get(key) == spec[key] for key in (
         "model_name", "model_revision", "dimensions", "distance_metric", "input_profile",
         "model_config_fingerprint", "max_seq_length", "is_external", "pooling", "normalize_embeddings",
         "passage_prefix", "query_prefix"))
     report["gpu_only"] = embed["device"].startswith("cuda") and not embed["cpu_fallback_used"]
     report["requested_device_matches"] = embed["device"].startswith(device) and not embed["cpu_fallback_used"]
-    vectors = read_jsonl(dirs["embed"] / "chunk_embeddings.jsonl")
+    vectors = read_jsonl(embeddings / "chunk_embeddings.jsonl")
     report["token_and_norm_checks_passed"] = all(
         0 < row["input_token_count"] <= spec["max_seq_length"]
         and abs(validate_vector(row["embedding"], spec["dimensions"]) - 1.0) <= 1e-5
         for row in vectors
     ) if report["storage_compatible"] else False
-    write_json(run_dir / "verification_report.json", report)
+    write_json(report_path, report)
     if not all(report[k] for k in (
         "storage_compatible", "all_pages_complete", "expected_model_matches", "requested_device_matches", "token_and_norm_checks_passed",
     )):
-        raise ValueError(f"V2 artifact validation failed. See {run_dir / 'verification_report.json'}")
+        raise ValueError(f"V2 artifact validation failed. See {report_path}")
+    return report
+
+
+def run_delta(args, profile, selection, selection_bytes, assets, run_dir, *, device="cuda"):
+    if device != "cuda" and not (device == "cpu" and selection.get("v2_scope") == "synthetic_smoke"):
+        raise ValueError("The V2 runner requires CUDA for approved corpus inputs")
+    if file_hash(args.tokenizer) != TOKENIZER_SHA:
+        raise ValueError("Tokenizer does not match the pinned V1 tokenizer SHA-256")
+    manifest = prepare_delta(args.raw_root, selection, selection_bytes, assets, run_dir)
+    extract, chunk, embed = (run_dir / stage for stage in ("extract", "chunk", "embed"))
+    extract_delta(manifest, extract, profile, assets)
+    chunk_delta(extract, chunk, args.tokenizer, assets)
+    embed_delta(chunk, embed, device, args.gpu_batch_size)
+    summary = read_json(embed / "embedding_summary.json")
+    cold_summary = embed / "cold_embedding_summary.json"
+    if (summary["encoded_chunks"] == summary["total_chunks"] and not summary["reused_cached_chunks"]
+            and not cold_summary.exists()):
+        write_json(cold_summary, summary)
+    verify_delta(manifest, extract, chunk, embed, device, run_dir / "verification_report.json")
 
 
 def main():
@@ -304,7 +408,13 @@ def main():
     selection_sha = sha256(selection_bytes).hexdigest()
     approval_sha = sha256(approval_bytes).hexdigest()
     selection = json.loads(selection_bytes)
-    assets = approved_assets(selection, json.loads(approval_bytes), selection_sha)
+    from ingestion.ensia_batch import decision
+
+    assets, _, sample_pages = decision(args.selection, args.approval)
+    if sample_pages is not None:
+        raise ValueError("A sampled quality-smoke decision cannot authorize a corpus run")
+    if file_hash(args.selection) != selection_sha or file_hash(args.approval) != approval_sha:
+        raise ValueError("Approved inputs changed during validation")
     report = preflight(profile, ROOT)
     output_root = ROOT / "data/ingestion/v2/hpc"
     run_dir = output_root / f"{approval_sha}-batch-{args.gpu_batch_size}"

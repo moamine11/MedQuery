@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pymupdf
 
+from ingestion.academic_policy import OWNER_DECLARATION
 from ingestion.chunking import chunk_pages, write_jsonl
 from ingestion.embeddings import DEFAULT_MODEL, embed_chunks, get_model_spec
 from ingestion.extraction.assemble import finalize_asset
@@ -48,8 +49,9 @@ class Phase9TransferAndPortabilityTests(unittest.TestCase):
         b3, sha3 = self._make_pdf(col3_root / "pdfs/g3.pdf", "International guideline on hypertension treatment.")
         b_hold, sha_hold = self._make_pdf(col3_root / "pdfs/held.pdf", "Held permission required document.")
 
-        rec1 = record("DOC-C1", "doc1.pdf")
-        rec3 = record("DOC-C3", "pdfs/g3.pdf")
+        auth = dict(OWNER_DECLARATION)
+        rec1 = record("DOC-C1", "doc1.pdf", academic_authorization=auth)
+        rec3 = record("DOC-C3", "pdfs/g3.pdf", academic_authorization=auth)
         rec_hold = record("DOC-HOLD", "pdfs/held.pdf", intake_review="hold")
 
         def inv_row(col, rec, sizes_shas, cls="official_algerian_clinical_candidate"):

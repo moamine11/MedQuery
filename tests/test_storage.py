@@ -11,6 +11,7 @@ from uuid import uuid4
 from psycopg import errors
 
 from integration_database import connect
+from ingestion.academic_policy import OWNER_DECLARATION
 from ingestion.chunking import read_jsonl, write_jsonl
 from ingestion.embeddings import DEFAULT_MODEL, format_passage_input, get_model_spec, input_digest
 from ingestion.storage import load_pipeline_outputs, research_retrieve
@@ -70,6 +71,7 @@ class StorageIntegrationTests(unittest.TestCase):
                 "topics": [{"vocabulary": "medquery_test", "code": f"T-{self.key}", "label": "Diabetes"}],
                 "identifiers": [{"scheme": "doi", "value": f"10.9999/{self.key}", "namespace": "crossref",
                                  "scope": "document", "verified": True}],
+                "academic_authorization": dict(OWNER_DECLARATION),
                 "reuse": {"use_status": "unknown", "external_embedding_status": "unknown"},
                 "assets": [
                     {"path": "pdfs/main.pdf", "role": "primary", "reuse": {"use_status": "unknown"}},
@@ -104,6 +106,7 @@ class StorageIntegrationTests(unittest.TestCase):
                     "acquisition_url": "https://example.invalid/main.pdf",
                     "document_use_status": "unknown",
                     "asset_use_status": "unknown",
+                    "academic_authorization": dict(OWNER_DECLARATION),
                 },
                 {
                     "asset_key": corr_key,
@@ -120,6 +123,7 @@ class StorageIntegrationTests(unittest.TestCase):
                     "acquisition_url": "https://example.invalid/corr.pdf",
                     "document_use_status": "unknown",
                     "asset_use_status": "unknown",
+                    "academic_authorization": dict(OWNER_DECLARATION),
                 },
             ],
         }
@@ -396,6 +400,7 @@ class StorageIntegrationTests(unittest.TestCase):
             chunk_dir=chk_dir,
             embed_dir=emb_dir,
             pipeline_version=test_pv,
+            batch_authorization=dict(OWNER_DECLARATION),
         )
         self.assertEqual(summary["versions_processed"], 8)
         self.assertEqual(summary["extractions_created"], 8)
@@ -414,6 +419,7 @@ class StorageIntegrationTests(unittest.TestCase):
             chunk_dir=chk_dir,
             embed_dir=emb_dir,
             pipeline_version=test_pv,
+            batch_authorization=dict(OWNER_DECLARATION),
         )
         self.assertEqual(again["extractions_reused"], 8)
         self.assertEqual(again["chunks_inserted"], 0)

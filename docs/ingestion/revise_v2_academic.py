@@ -7,9 +7,14 @@ from hashlib import file_digest, sha256
 from math import ceil, floor
 from pathlib import Path
 import re
+from shutil import copyfile
 
 import resolve_v2_candidates as phase1
 from resolve_v2_phase1b import read_json, write_csv
+from ingestion.academic_policy import (
+    OWNER_DECLARATION, catalogue_processing_restriction, catalogue_restriction_locator, confirmed_authorization, documented_restriction,
+    node_restrictions, processing_decision, valid_restriction,
+)
 from ingestion.extraction.selection import rebase_selection_manifest, read_jsonl
 from ingestion.hpc_v2 import approved_assets
 from ingestion.metadata import text_key, validate
@@ -19,12 +24,183 @@ from ingestion.transfer import _portable_uri
 
 DATA = Path("data/ingestion")
 PREVIOUS = DATA / "v2/phase1b"
-OUTPUT = DATA / "v2/academic-revision"
+FROZEN_REVISION = DATA / "v2/academic-revision"
+OUTPUT = DATA / "v2/academic-policy-2026-12-03-r2"
 RAW = Path("data/raw")
 PHASE = "1-academic-revision"
 SELECTED = "selected"
 PENDING = "permission_scope_pending"
+RESTRICTED = "concrete_processing_restriction"
+LEGACY_PERMISSION_DISPOSITIONS = {PENDING, "metadata_only_pending_license", "permission_required"}
 DECISIONS = read_json(Path(__file__).with_name("v2_academic_decisions.json"))
+REASSESSMENT = DECISIONS["academic_policy_reassessment_2026_12_03"]
+
+
+def historical_restriction(row):
+    """Translate reviewed asset-specific evidence from the frozen input into a typed restriction."""
+    rights = row.get("rights") or {}
+    catalog = (row.get("source") or {}).get("catalogue") or {}
+    detail = catalogue_processing_restriction(catalog)
+    locator = catalogue_restriction_locator(catalog)
+    line = (row.get("evidence") or {}).get("audit_csv_line")
+    if line is not None and line in {256, 258, 260, 262, 264, 266, 268, 270, 317, 318}:
+        detail = rights.get("basis")
+        locator = next(iter(rights.get("evidence_urls", [])), None)
+    if exact := REASSESSMENT["exact_imprint_restrictions"].get(str(line)):
+        detail, locator = exact, f"{row['path']}#copyright-imprint"
+    if detail and locator:
+        return documented_restriction("concrete_processing_restriction", detail, locator)
+    return None
+
+
+def scientific_readiness(row):
+    """Evaluate scientific and technical readiness from explicit review or equivalent existing inventory fields."""
+    if row.get("scientific_review") is not None:
+        val = str(row["scientific_review"]).strip().casefold()
+        if val == "accepted":
+            return "accepted", "explicit_scientific_review", ["scientific_review"]
+        if val in {"rejected", "declined"}:
+            return "rejected", "explicit_scientific_review", ["scientific_review"]
+        return "pending", "explicit_scientific_review", ["scientific_review"]
+
+    academic_review = row.get("academic_review")
+    if isinstance(academic_review, dict) and academic_review.get("status"):
+        st = academic_review["status"]
+        if st == "approved_for_academic_work":
+            return "accepted", "explicit_academic_review", ["academic_review"]
+        if st == "declined":
+            return "rejected", "explicit_academic_review", ["academic_review"]
+        return "pending", "explicit_academic_review", ["academic_review"]
+
+    if row.get("clinical_review") in {"rejected", "revoked"}:
+        return "rejected", "explicit_clinical_review", ["clinical_review"]
+
+    if (
+        row.get("content_type") in {
+            "unrelated_textbook", "administration_publicity_methodology", "collection_audit",
+            "collection_manifest", "patient_or_education", "regulatory_policy_or_cnas_context",
+        }
+        or row.get("technical_state") in {"corrupt", "invalid_pdf_signature"}
+        or row.get("disposition") in {"excluded", "invalid_replaced"}
+    ):
+        fields = [k for k in ("content_type", "technical_state", "disposition") if row.get(k)]
+        return "rejected", "existing_exclusion_evidence", fields
+
+    source = row.get("source") or {}
+    catalogue = source.get("catalogue") or {}
+    currency_note = str(catalogue.get("currency_status") or "").casefold()
+    open_currency_check = "cross-check" in currency_note or "verify" in currency_note
+    legacy_reasons = row.get("prior_reasons") or row.get("v1_exclusion_reasons") or []
+    unresolved = processing_decision(row, {}, legacy_reason="|".join(legacy_reasons) if legacy_reasons else None)
+
+    evidence_fields = []
+    ev_level = source.get("evidence_level")
+    if ev_level in {
+        "official_record_matches", "official_asset_hash_matches",
+        "publisher_or_nlm_version_of_record", "licensed_publisher_rendition_from_society_copy",
+    }:
+        evidence_fields.append("source.evidence_level")
+    if (
+        row.get("title_state") in {"reviewed", "publisher_version_of_record"}
+        and row.get("language_state") in {"reviewed", "verified_on_document", "publisher_record"}
+    ):
+        evidence_fields.append("title_state+language_state")
+    if row.get("prior_phase1b") == "eligible_pdf_delta" or row.get("prior_phase1") == "eligible_pdf_delta":
+        evidence_fields.append("prior_phase1b")
+    if (
+        row.get("cohort") == "v1_inventory"
+        and row.get("validation_state") == "valid"
+        and row.get("phase2_classification") in {
+            "official_algerian_clinical_candidate", "international_clinical_candidate", "contextual",
+        }
+    ):
+        evidence_fields.append("validation_state+phase2_classification")
+
+    if (
+        unresolved.blockers
+        or open_currency_check
+        or row.get("disposition") in {
+            "identity_review_pending", "edition_reconciliation_pending",
+            "scientific_or_technical_review", "replacement_required",
+        }
+    ):
+        return "pending", "pending_scientific_or_technical_verification", evidence_fields
+
+    has_required_fields = bool(
+        row.get("corpus_lane")
+        and source.get("issuer")
+        and all(row.get(field) for field in ("path", "language", "bytes", "physical_pages", "sha256"))
+        and row.get("language") != "und"
+    )
+    tech_ok = row.get("technical_state") in {"readable", "readable_warning", "validated_v1_inventory", "ok"}
+    if evidence_fields and has_required_fields and tech_ok:
+        return "accepted", "derived_from_existing_inventory_evidence", evidence_fields
+    if row.get("title_state") == "acquisition_label" or ev_level == "local_audit":
+        return "pending", "unverified_acquisition_metadata", []
+    return "missing", "missing_scientific_review_evidence", []
+
+
+def apply_academic_policy(row, *, designated_local=False, frozen_evidence=False):
+    previous = row["disposition"]
+    row["previous_academic_disposition"] = previous
+    row["previous_academic_decision"] = row.get("decision", "")
+    if designated_local and not row.get("catalog_only"):
+        row.setdefault("academic_authorization", dict(OWNER_DECLARATION))
+    if not confirmed_authorization(row.get("academic_authorization")) or row.get("catalog_only"):
+        return
+    row["processing_scope"] = "authorized_private_local_academic"
+    if previous not in LEGACY_PERMISSION_DISPOSITIONS:
+        return
+
+    line = (row.get("evidence") or {}).get("audit_csv_line") if frozen_evidence else None
+    if frozen_evidence and (restriction := historical_restriction(row)):
+        existing = row.get("processing_restrictions")
+        if not isinstance(existing, list):
+            existing = []
+            row["processing_restrictions"] = existing
+        if restriction not in existing:
+            existing.append(restriction)
+
+    effective_restrictions = node_restrictions(row)
+    decision = processing_decision(row, {})
+    if decision.blockers:
+        valid_bases = [item["basis"] for item in effective_restrictions if valid_restriction(item)]
+        if valid_bases and not row.get("processing_restrictions"):
+            row["processing_restrictions"] = [item for item in effective_restrictions if valid_restriction(item)]
+        row["disposition"] = RESTRICTED
+        row["decision"] = valid_bases[0] if valid_bases else "|".join(decision.blockers)
+        return
+    if review := REASSESSMENT["non_permission_review"].get(str(line)):
+        row["disposition"], row["corpus_lane"], row["decision"] = review
+        return
+    restored = None
+    if frozen_evidence:
+        restored = (REASSESSMENT["new_pdf_restorations"].get(str(line))
+                    or REASSESSMENT["legacy_pdf_restorations"].get(row.get("prior_record_id")))
+    if restored:
+        row["disposition"] = SELECTED
+        row["corpus_lane"], row["decision"] = restored
+        row["scientific_review_status"] = "accepted"
+        row["scientific_review_provenance"] = {"basis": "frozen_academic_restoration", "evidence_fields": ["reassessment"]}
+    else:
+        legacy_reasons = row.get("prior_reasons") or row.get("v1_exclusion_reasons") or []
+        unresolved = processing_decision(row, {}, legacy_reason="|".join(legacy_reasons) if legacy_reasons else None)
+        readiness_status, readiness_basis, readiness_fields = scientific_readiness(row)
+        row["scientific_review_status"] = readiness_status
+        row["scientific_review_provenance"] = {"basis": readiness_basis, "evidence_fields": readiness_fields}
+        if not unresolved.blockers and readiness_status == "accepted":
+            row["disposition"] = SELECTED
+            row["decision"] = "Advance the scientifically accepted, readable asset under standing authorization."
+            return
+        if readiness_status == "rejected":
+            row["disposition"] = "excluded"
+            row["decision"] = "Excluded based on independent scientific or technical evidence."
+        else:
+            row["disposition"] = "scientific_or_technical_review"
+            row["decision"] = "Standing academic authorization confirmed. Evaluate source identity, currency and technical readiness."
+        row["remaining_independent_blockers"] = list(unresolved.blockers)
+
+
 GROUPS = {
     "AAN": "Neurology", "AAP": "Pediatrics / Neonatology", "AASLD": "Gastroenterology / Hepatology", "ACC": "Cardiology",
     "ACR_RAD": "Radiology", "ACR_RHEUM": "Rheumatology", "AHA": "Cardiology",
@@ -37,6 +213,7 @@ GROUPS = {
 ARCHIVE = Path("therapeutic_guidelines_data./therapeutic_guidelines_data/archive")
 CATALOG = RAW / ARCHIVE.parent / "therapeutic_guidelines/metadata/documents.csv"
 ACADEMIC = {
+    "standing_local_academic_authorization": OWNER_DECLARATION,
     "publisher_or_relevant_organization": {
         "id": "academic-use-user-declaration",
         "status": "user_reported_formal_approval",
@@ -343,7 +520,7 @@ def archive_and_leads(audit, catalog, recorded, baseline_shas):
 
 
 def travel_guidance():
-    path = OUTPUT / "acquisitions/hcsp-travel-guidance-october-2026.pdf"
+    path = FROZEN_REVISION / "acquisitions/hcsp-travel-guidance-october-2026.pdf"
     digest = "c1787d742eaaad977b896553a1554c50e5b1da77fe4492561a988c01869e2011"
     phase1.require(phase1.digest(path) == digest, "The HCSP acquisition differs from the reviewed copy")
     return {
@@ -461,7 +638,7 @@ def create_pdf_inventory(row, original):
     row_id = row["candidate_id"]
     relpath = row["path"]
     record = deepcopy(original["metadata"])
-    raw_path = row.get("asset_path") or row["relative_path"]
+    raw_path = row.get("asset_path") or row.get("relative_path") or row["path"]
     prior_asset = next(a for a in record["assets"] if a["path"] == raw_path)
     if len(record["assets"]) != 1:
         raise ValueError(f"Selected record requires complete original bundle: {row_id}")
@@ -478,10 +655,14 @@ def create_pdf_inventory(row, original):
     if row.get("evidence", {}).get("audit_csv_line") == 174:
         record["publication_date"] = "2024-05-28"
     reuse = dict(record.get("reuse", {}), external_embedding_status="restricted")
-    if reuse.get("use_status") in {"prohibited", "restricted"}:
-        raise ValueError(f"Explicit canonical restriction blocks candidate: {row_id}")
     record["reuse"] = reuse
+    authorization = row.get("academic_authorization")
+    if authorization:
+        record["academic_authorization"] = authorization
     record["assets"] = [{**prior_asset, "path": relpath}]
+    decision = processing_decision(record, record["assets"][0])
+    if not decision.eligible:
+        raise ValueError(f"Independent blocker for {row_id}: {', '.join(decision.hold_reasons)}")
     record["adapter_context"] = {
         **record.get("adapter_context", {}), "phase": PHASE, "v2_candidate_disposition": row["disposition"],
         "academic_permission_basis": row["permission_basis"], "corpus_lane": row["corpus_lane"],
@@ -509,7 +690,35 @@ def create_manifest(rows, selected, old_inventory, baseline_shas):
     inventories = defaultdict(list)
     for row in selected:
         col = row["category"]
-        original = old_inventory.get((col, row.get("prior_record_id"))) if row.get("prior_record_id") else prior[row["candidate_id"]]
+        if row["cohort"] == "v1_archive":
+            pub = row["source"]["catalogue"]
+            original = {"metadata": {
+                "schema_version": 1, "record_id": row["prior_record_id"], "categories": [col],
+                "title": row["title"], "language": row["language"], "document_type": "clinical_guideline",
+                "issuer": {"name": pub["issuing_organization"], "kind": "professional_body"},
+                "authority": "international_reference", "publication_date": pub["publication_date"],
+                "edition": pub["edition"], "applicability": {"geography": "unknown"},
+                "assets": [{"path": row["path"], "role": "primary", "observed": {
+                    "sha256": row["sha256"], "bytes": row["bytes"], "pages": row["physical_pages"],
+                    "media_type": "application/pdf"}}],
+                "evidence": [{"field": "publisher_rendition", "locator": row["original_archive_path"]}],
+            }}
+        else:
+            original = old_inventory.get((col, row.get("prior_record_id"))) or prior.get(row["candidate_id"])
+            if original is None:
+                source = row["source"]
+                observed = {"sha256": row["sha256"], "bytes": row["bytes"],
+                            "pages": row["physical_pages"], "media_type": "application/pdf"}
+                original = {"metadata": {
+                    "schema_version": 1, "record_id": row["candidate_id"], "categories": [col],
+                    "title": row["title"], "language": row["language"], "issuer": source["issuer"],
+                    "document_type": source.get("document_type") or "other",
+                    "authority": source.get("authority") or "contextual",
+                    "assets": [{"path": row.get("asset_path") or row.get("relative_path") or row["path"],
+                                "role": "primary", "observed": observed}],
+                    "reuse": row.get("reuse") or {},
+                    "evidence": [{"field": "scientific_review", "locator": row["path"]}],
+                }}
         inventories[col].append(create_pdf_inventory(row, original))
 
     registry = read_json(PREVIOUS / "baseline-registry.json")
@@ -559,14 +768,22 @@ def create_manifest(rows, selected, old_inventory, baseline_shas):
              "sha256": row["sha256"], "bytes": row["bytes"], "pages": row.get("physical_pages") or 0,
              "language": row["language"], "asset_role": row.get("asset_role", "primary"),
              "technical_extraction_eligible": row["candidate_id"] in selected_ids,
-             "exclusion_or_hold_reason": row["decision"], "v1_scope_bucket": "v2_academic_" + (row["corpus_lane"] or "excluded")}
+             "exclusion_or_hold_reason": row["decision"],
+             "exclusion_category": "eligible" if row["candidate_id"] in selected_ids else "independent_blocker",
+             "exclusion_codes": [] if row["candidate_id"] in selected_ids else list(dict.fromkeys([
+                 row["disposition"], *(row.get("remaining_independent_blockers") or []),
+             ])),
+             "academic_authorization": row.get("academic_authorization"),
+             "processing_restrictions": row.get("processing_restrictions") or [],
+             "v1_scope_bucket": "v2_academic_" + (row["corpus_lane"] or "excluded")}
             for row in pdf_rows
         ],
         "summary": {"technical_extraction_eligible": len(selected),
                     "technical_extraction_eligible_pages": sum(r["physical_pages"] for r in selected)},
     })
     manifest = phase1.build_selection_manifest(plan_path, paths, root=Path.cwd())
-    manifest.update(v2_phase=PHASE, v2_scope="future_private_academic_V2_delta", v2_load_authorized=False,
+    manifest.update(v2_phase=PHASE, academic_policy_revision="2026-12-03-r2",
+                    v2_scope="future_private_academic_V2_delta", v2_load_authorized=False,
                     v2_hpc_transfer_authorized=False, v2_execution_authorized=False)
     by_id = {r["candidate_id"]: r for r in selected}
     for asset in manifest["eligible_assets"]:
@@ -592,6 +809,23 @@ def create_manifest(rows, selected, old_inventory, baseline_shas):
     return manifest, manifest_path, {**validation, "registry_documents_checked": len(documents),
                                      "registry_versions_checked": len(versions),
                                      "registry_identifiers_checked": len(identifiers)}
+
+
+def mark_workbook_authorization(workbook_plan):
+    workbook_plan["academic_authorization"] = dict(OWNER_DECLARATION)
+    for pilot in workbook_plan["planned_pilot_workbooks"]:
+        pilot["previous_status"] = pilot["status"]
+        pilot["previous_reasons"] = pilot["reasons"]
+        pilot["status"] = "selected_for_local_staging"
+        pilot["reasons"] = ["structured_workbook_lane"]
+    for workbook in workbook_plan["planned_workbooks"]:
+        local = RAW / workbook["local_path"]
+        phase1.require((local.stat().st_size, phase1.digest(local)) == (workbook["bytes"], workbook["sha256"]),
+                       f"Workbook changed: {local}")
+        workbook["processing_and_database_write_authorized"] = True
+        workbook["academic_authorization"] = dict(OWNER_DECLARATION)
+    workbook_plan["executable_workbooks"] = [item["candidate_id"] for item in workbook_plan["planned_workbooks"]]
+    return workbook_plan
 
 
 def workbook_selection(workbooks, rows, audit_dir, baseline_shas):
@@ -632,7 +866,7 @@ def workbook_selection(workbooks, rows, audit_dir, baseline_shas):
               "record_like_source_rows": sum(s["counts"]["record_like_rows"] for r in planned for s in r["sheets"])}
     phase1.require(counts == {"workbooks": 22, "sheets": 74, "record_like_source_rows": 141367},
                    "Workbook or worksheet coverage changed")
-    phase1.write_json(OUTPUT / "pharma-workbook-selection.json", {
+    phase1.write_json(OUTPUT / "pharma-workbook-selection.json", mark_workbook_authorization({
         **counts, "v2_phase": PHASE, "source_observation_strategy": "structured_sql",
         "planned_pilot_workbooks": prior["planned_pilot_workbooks"], "planned_workbooks": planned,
         "executable_workbooks": [], "ordinary_text_chunks_from_workbook_rows": False,
@@ -647,7 +881,7 @@ def workbook_selection(workbooks, rows, audit_dir, baseline_shas):
         "pending": ["Reconcile workbook editions and publication provenance before SQL staging.",
                     "Verify workbook rights for any intended source or derived artifact distribution.",
                     "Validate cell mappings, as-of query semantics, idempotency and rollback during the separate structured pilot."],
-    })
+    }))
     return counts
 
 
@@ -667,7 +901,7 @@ def hpc_plan(manifest, manifest_path, rows, projections):
     setup_and_reserve = storage["setup_and_model_allowance_bytes"] + storage["minimum_free_reserve_bytes"]
     for label, cohort in (
         ("manifest", [r for r in rows if r["disposition"] == SELECTED]),
-        ("shortlist", [r for r in rows if r["disposition"] in {SELECTED, PENDING}]),
+        ("shortlist", [r for r in rows if r["disposition"] in {SELECTED, RESTRICTED}]),
     ):
         work_bytes = sum(r["bytes"] + r["physical_pages"] * bytes_per_page for r in cohort)
         storage[f"{label}_all_at_once_required_bytes"] = setup_and_reserve + 2 * work_bytes
@@ -717,7 +951,7 @@ def hpc_plan(manifest, manifest_path, rows, projections):
         "other_academic_pdf_candidates": [{
             "candidate_id": r["candidate_id"], "sha256": r["sha256"], "path": r["path"], "pages": r["physical_pages"],
             "transfer_status": r["disposition"], "reason": r["decision"],
-        } for r in rows if r["disposition"] in {PENDING, "replacement_required", "identity_review_pending", "edition_reconciliation_pending"}],
+        } for r in rows if r["disposition"] in {RESTRICTED, "replacement_required", "identity_review_pending", "edition_reconciliation_pending"}],
         "storage": storage, "planned_batches": batches,
         "hpc_execution_started": False,
     }
@@ -776,6 +1010,11 @@ def metrics(rows):
 def summarize_row(row):
     src = row.get("source", {})
     publication = src.get("catalogue") or {}
+    rights = row.get("rights") or {}
+    evidence_urls = list(dict.fromkeys(filter(None, [
+        rights.get("evidence_url"), publication.get("rights_evidence_url"),
+        *rights.get("evidence_urls", []), *(row.get("phase1b_review") or {}).get("evidence_urls", []),
+    ])))
     return {
         "candidate_id": row["candidate_id"], "cohort": row["cohort"], "prior_record_id": row.get("prior_record_id"),
         "path": row.get("path"), "path_root": row.get("path_root", str(RAW)), "title": row["title"], "sha256": row.get("sha256"),
@@ -783,6 +1022,15 @@ def summarize_row(row):
         "specialty": row["specialty"], "language": row["language"], "source_category": row["source_category"],
         "publication_url": src.get("official_url") or src.get("acquisition_url") or publication.get("official_source_url"),
         "technical_state": row.get("technical_state"), "permission_basis": row.get("permission_basis"),
+        "authorization_basis": (row.get("academic_authorization") or {}).get("authorization_basis"),
+        "restriction_evidence": " | ".join(
+            item["locator"] for item in (row.get("processing_restrictions") or [])
+            if isinstance(item, dict) and item.get("locator")
+        ),
+        "remaining_independent_blockers": " | ".join(row.get("remaining_independent_blockers", [])),
+        "previous_academic_disposition": row.get("previous_academic_disposition"),
+        "previous_academic_decision": row.get("previous_academic_decision"),
+        "rights_evidence_urls": " | ".join(evidence_urls),
         "processing_scope": row.get("processing_scope"), "hpc_transfer_ready": row["hpc_transfer_ready"],
         "prior_phase1b": row.get("prior_phase1b"), "prior_reasons": " | ".join(row.get("v1_exclusion_reasons") or row.get("prior_reasons", [])),
         "v1_hold_detail": row.get("v1_hold_detail"), "disposition": row["disposition"],
@@ -793,10 +1041,15 @@ def summarize_row(row):
 
 
 def main():
+    global OUTPUT
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--audit", required=True, type=Path, help="Directory containing the frozen V2 intake audit.")
+    parser.add_argument("--audit", type=Path, help="Rebuild from the original audit CSV when available.")
+    parser.add_argument("--output", type=Path, default=OUTPUT, help="New output directory for this revision.")
     args = parser.parse_args()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    OUTPUT = args.output
+    if OUTPUT.resolve() == FROZEN_REVISION.resolve():
+        parser.error("Choose a new output directory to preserve the frozen revision")
+    OUTPUT.mkdir(parents=True, exist_ok=False)
     final_path = DATA / "phase9/results/manifests/extraction_selection_manifest.json"
     final = read_json(final_path)
     plan = read_json(DATA / "integration/unified_ingestion_plan.json")["assets"]
@@ -814,19 +1067,49 @@ def main():
                    "A frozen V1 inventory input changed")
     phase1.require(len(baseline_shas) == 98 and len(plan) == 301 and len(final["excluded_assets"]) == 203,
                    "Unexpected V1 PDF inventory coverage")
-    legacy = legacy_rows(plan, final, old_inventory, catalog, baseline_shas)
-    archive, leads = archive_and_leads(phase1.read_csv(DATA / "current_state_audit/document_inventory.csv"),
-                                      catalog, legacy, baseline_shas)
-    phase1.require({str(RAW / r["path"]) for r in legacy + archive} == set(previous["legacy_raw_files"]),
-                   "Frozen V1 physical source path coverage changed")
-    fresh = new_rows(args.audit, baseline_shas, {r["record_id"] for r in plan}, workbooks)
-    recovery = travel_guidance()
-    phase1.require(recovery["sha256"] not in previous["legacy_raw_files"].values() and
-                   all(r["sha256"] != recovery["sha256"] for r in fresh), "Acquisition duplicates existing bytes")
-    rows = fresh + legacy + archive + leads + [recovery]
-    selected = reconcile_rows(rows, read_jsonl(PREVIOUS / "cross-root-reconciliation.jsonl"), baseline_shas)
+    if args.audit:
+        legacy = legacy_rows(plan, final, old_inventory, catalog, baseline_shas)
+        archive, leads = archive_and_leads(phase1.read_csv(DATA / "current_state_audit/document_inventory.csv"),
+                                          catalog, legacy, baseline_shas)
+        phase1.require({str(RAW / r["path"]) for r in legacy + archive} == set(previous["legacy_raw_files"]),
+                       "Frozen V1 physical source path coverage changed")
+        fresh = new_rows(args.audit, baseline_shas, {r["record_id"] for r in plan}, workbooks)
+        recovery = travel_guidance()
+        phase1.require(recovery["sha256"] not in previous["legacy_raw_files"].values() and
+                       all(r["sha256"] != recovery["sha256"] for r in fresh), "Acquisition duplicates existing bytes")
+        rows = fresh + legacy + archive + leads + [recovery]
+        reconcile_rows(rows, read_jsonl(PREVIOUS / "cross-root-reconciliation.jsonl"), baseline_shas)
+    else:
+        rows = list(read_jsonl(FROZEN_REVISION / "candidate-inventory.jsonl"))
+        fresh = [r for r in rows if r["cohort"] in {"new_collections", "phase1b_acquisitions"}]
+        legacy = [r for r in rows if r["cohort"] == "v1_inventory"]
+        archive = [r for r in rows if r["cohort"] == "v1_archive"]
+        leads = [r for r in rows if r["catalog_only"]]
+    for row in rows:
+        # Use the designation recorded in the acquisition and V1 inventories.
+        designated_local = (not row["catalog_only"] and bool(row.get("path") and row.get("sha256"))
+                            and row.get("permission_basis") in {"academic-use-user-declaration", "existing_asset_terms"})
+        apply_academic_policy(row, designated_local=designated_local, frozen_evidence=True)
+    selected = [r for r in rows if r["disposition"] == SELECTED]
+    for row in selected:
+        if row["cohort"] != "v1_archive":
+            continue
+        source = RAW / row["path"]
+        recovered = RAW / "academic-recovered" / row["candidate_id"] / source.name
+        phase1.require(phase1.digest(source) == row["sha256"], f"Archived source changed: {source}")
+        recovered.parent.mkdir(parents=True, exist_ok=True)
+        if not recovered.exists():
+            copyfile(source, recovered)
+        phase1.require(phase1.digest(recovered) == row["sha256"], f"Recovered copy differs: {recovered}")
+        row["original_archive_path"] = row["path"]
+        row["path"] = recovered.relative_to(RAW).as_posix()
+    phase1.require(len({r["sha256"] for r in selected}) == len(selected), "Repeated delta bytes")
     phase1.require(len({r["candidate_id"] for r in rows}) == len(rows), "Candidate ID collision")
     phase1.write_json(OUTPUT / "academic-permission-evidence.json", ACADEMIC)
+    write_csv(OUTPUT / "permission-hold-reassessment.csv", [summarize_row(r) for r in rows
+              if r["previous_academic_disposition"] == PENDING
+              or set(r.get("prior_reasons") or []) & {"local_rights_unresolved", "rights_restricted"}
+              or "intake_review_hold" in (r.get("v1_exclusion_reasons") or [])])
     phase1.write_jsonl(OUTPUT / "candidate-inventory.jsonl", rows)
     write_csv(OUTPUT / "candidate-inventory.csv", [summarize_row(r) for r in rows])
     v1_held = [r for r in legacy if r["v1_exclusion_reasons"]]
@@ -834,12 +1117,17 @@ def main():
     write_csv(OUTPUT / "v1-exclusion-reassessment.csv", [summarize_row(r) for r in v1_held + archive + leads])
     write_csv(OUTPUT / "remaining-exclusions.csv", [summarize_row(r) for r in rows
               if r["disposition"] not in {SELECTED, "retained_v1", "selected_structured"}])
-    workbook_counts = workbook_selection(workbooks, fresh, args.audit, baseline_shas)
+    if args.audit:
+        workbook_counts = workbook_selection(workbooks, fresh, args.audit, baseline_shas)
+    else:
+        workbook_plan = read_json(FROZEN_REVISION / "pharma-workbook-selection.json")
+        phase1.write_json(OUTPUT / "pharma-workbook-selection.json", mark_workbook_authorization(workbook_plan))
+        workbook_counts = read_json(FROZEN_REVISION / "coverage.json")["workbooks"]
     manifest, path, validation = create_manifest(rows, selected, old_inventory, baseline_shas)
 
     baseline_keys = {(r["collection"], r["record_id"], r["asset_path"]) for r in final["eligible_assets"]}
     v1 = [r for r in legacy if (r["collection"], r["record_id"], r["asset_path"]) in baseline_keys]
-    pending = [r for r in rows if r["disposition"] == PENDING]
+    pending = [r for r in rows if r["disposition"] == RESTRICTED]
     phase1.require(len({r["sha256"] for r in selected + pending}) == len(selected + pending),
                    "Repeated PDF in the projected shortlist")
     coverage = {

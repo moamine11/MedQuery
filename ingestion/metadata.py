@@ -10,6 +10,8 @@ import langcodes
 import pycountry
 from jsonschema import Draft202012Validator, FormatChecker
 
+from .academic_policy import asset_authorization, confirmed_authorization, node_restrictions, valid_restriction
+
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "docs/ingestion/metadata.schema.json"
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
@@ -112,7 +114,30 @@ def validate(raw):
         for status in ("use_status", "external_embedding_status"):
             reuse.setdefault(status, "unknown")
             if reuse.get(status) == "allowed" and not (reuse.get("evidence_url") or reuse.get("evidence_note")):
-                issue("missing_permission_evidence", f"{prefix}reuse/{status}", "An allowed claim requires publisher permission evidence.")
+                if confirmed_authorization(asset_authorization(record, node)) or (
+                    not prefix and any(confirmed_authorization(asset_authorization(record, asset))
+                                       for asset in record["assets"])
+                ):
+                    reuse.setdefault("unverified_legacy_claims", {})[status] = "allowed"
+                    reuse[status] = "unknown"
+                    issue("missing_permission_evidence", f"{prefix}reuse/{status}",
+                          "Unverified permission claim retained as provenance.", "warning")
+                else:
+                    issue("missing_permission_evidence", f"{prefix}reuse/{status}",
+                          "An allowed claim requires publisher permission evidence.")
+        restrictions = node_restrictions(node)
+        if restrictions:
+            node["processing_restrictions"] = restrictions
+        for index, restriction in enumerate(restrictions):
+            if not valid_restriction(restriction):
+                issue("invalid_processing_restriction", f"{prefix}processing_restrictions/{index}",
+                      "A restriction requires an applicable scope, specific basis and evidence locator.")
+        authorization = asset_authorization(record, node)
+        if confirmed_authorization(authorization) and reuse["use_status"] in {"restricted", "prohibited"}:
+            if not any(valid_restriction(item) for item in restrictions):
+                issue("missing_concrete_restriction", f"{prefix}reuse/use_status",
+                      "Legacy permission label preserved as provenance. Record any independently documented restriction.",
+                      "warning")
         for i, identifier in enumerate(node.get("identifiers", [])):
             scheme = code(identifier["scheme"])
             value = identifier_value(scheme, identifier["value"])

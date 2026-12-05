@@ -6,7 +6,7 @@ import math
 
 from psycopg.types.json import Jsonb
 
-from .importer import batch, import_lock, observation, require_staging, validate_date_evidence, write_rows
+from .importer import batch, import_lock, observation, require_academic_clearance, require_staging, validate_date_evidence, write_rows
 from .normalization import date_value, text_value
 
 PDF_FIELDS = {"dci_name", "dci_code", "form", "strength_original", "packaging"}
@@ -58,25 +58,26 @@ def import_essential_pdf(conn, manifest, pdf_bytes, *, synthetic):
 
     import pymupdf
 
-    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
-        if pdf.is_encrypted or max(page for page, _ in groups) > pdf.page_count:
-            raise ValueError("Reviewed page locators do not match the PDF")
-        for (page, _), rows in groups.items():
-            extent = pdf[page - 1].rect
-            if any(pymupdf.Rect(cell["bbox"]) not in extent
-                   for row in rows for cell in row["cells"].values()):
-                raise ValueError("A reviewed cell box is outside its physical page")
     with import_lock(conn, digest), conn.transaction():
         asset = conn.execute("""
-            SELECT d.issuer_id, a.use_status, v.use_status, a.id
+            SELECT d.issuer_id, a.id
             FROM medical_rag.document_assets a
             JOIN medical_rag.document_versions v ON v.id = a.version_id
             JOIN medical_rag.documents d ON d.id = v.document_id
             WHERE a.id = %s AND a.sha256 = %s AND a.byte_size = %s AND a.media_type = 'application/pdf'
             """, (manifest["asset_id"], digest, len(pdf_bytes))).fetchone()
-        if not asset or (not synthetic and asset[1:3] != ("allowed", "allowed")):
-            raise ValueError("The PDF asset digest and local-use clearance must match MedQuery")
-        issuer_id, _, _, asset_id = asset
+        if not asset:
+            raise ValueError("The PDF asset digest and byte count must match MedQuery")
+        issuer_id, asset_id = asset
+        require_academic_clearance(conn, asset_id, manifest, synthetic)
+        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+            if pdf.is_encrypted or max(page for page, _ in groups) > pdf.page_count:
+                raise ValueError("Reviewed page locators do not match the PDF")
+            for (page, _), rows in groups.items():
+                extent = pdf[page - 1].rect
+                if any(pymupdf.Rect(cell["bbox"]) not in extent
+                       for row in rows for cell in row["cells"].values()):
+                    raise ValueError("A reviewed cell box is outside its physical page")
         batch_id, completed = batch(conn, asset_id, "reviewed_pdf", manifest, synthetic)
         if completed is not None:
             return batch_id

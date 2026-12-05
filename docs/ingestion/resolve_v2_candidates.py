@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 
+from ingestion.academic_policy import OWNER_DECLARATION, valid_restriction
 from ingestion.extraction.selection import (
     build_selection_manifest,
     read_jsonl,
@@ -297,8 +298,10 @@ def dispositions(out, rows, review, hashes, selected, baseline_ids):
             reasons.append("historical_edition")
         if row["technical_state"] == "readable_warning" and not override.get("delta"):
             reasons.append("structure_warning_requires_review")
-        if rights["local_extraction"] not in {"allowed", "allowed_private_noncommercial"}:
-            reasons.append("rights_restricted" if rights["local_extraction"] == "permission_required" else "local_rights_unresolved")
+        restriction = rights.get("processing_restriction")
+        concrete_restriction = valid_restriction(restriction)
+        if concrete_restriction:
+            reasons.append("rights_restricted")
         if source_info["evidence_level"] not in {"official_record_matches", "official_asset_hash_matches"}:
             reasons.append("source_or_edition_unverified")
         reasons.extend(override.get("reasons", []))
@@ -308,8 +311,7 @@ def dispositions(out, rows, review, hashes, selected, baseline_ids):
             allow = {"parallel_language_evidence", "pilot_reference_only"} if pilot and not delta else set()
             require(set(reasons) <= allow and row["technical_state"] == "readable",
                     f"Ineligible executable candidate {source}: {reasons}")
-            require(rights["local_embedding"] in {"allowed", "allowed_private_noncommercial"},
-                    f"Missing local embedding permission: {source}")
+            require(not concrete_restriction, f"Concrete local processing restriction: {source}")
             require(language != "und" and source_info["official_url"] and source_info["authority"],
                     f"Missing verified metadata: {source}")
             require(source_info["evidence_level"] != "official_asset_hash_matches" or
@@ -317,7 +319,9 @@ def dispositions(out, rows, review, hashes, selected, baseline_ids):
                     f"Missing publisher byte evidence: {source}")
         disposition = "eligible_pdf_delta" if delta else ("pilot_only" if pilot else "excluded_or_held")
         if row["file_type"] == "xlsx":
-            disposition = "structured_pilot_held" if override.get("structured_pilot") else "structured_deferred"
+            disposition = "structured_pilot_selected" if override.get("structured_pilot") else "structured_selected"
+        elif not reasons and not (delta or pilot):
+            reasons.append("not_in_reviewed_clinical_delta")
 
         relations = []
         for relation in override.get("relations", []):
@@ -348,6 +352,7 @@ def dispositions(out, rows, review, hashes, selected, baseline_ids):
             "language": language, "language_state": override.get("language_state", "audit_hint" if language != "und" else "unknown"),
             "content_type": role, "clinical_relevance": override.get("scope", row["v2_relevance"]),
             "source": source_info, "rights": rights, "disposition": disposition, "reasons": reasons,
+            "academic_authorization": OWNER_DECLARATION, "concrete_processing_restriction": concrete_restriction,
             "clinical_review": "not_assessed", "treatment_guidance_eligible": False, "retrieval_eligible": False,
             "baseline_matches": [
                 {"inventory": r[0], "asset_path": r[1], "record_id": r[2]} for r in baseline_match
@@ -374,7 +379,7 @@ def canonical(candidate, valid_pdf_targets=()):
     use = candidate["rights"]
     allowed = candidate["disposition"] in {"eligible_pdf_delta", "pilot_only"}
     rights = {
-        "use_status": "restricted" if use["local_extraction"] == "permission_required" else "unknown",
+        "use_status": "restricted" if candidate.get("concrete_processing_restriction") else "unknown",
         "external_embedding_status": "restricted" if allowed or use["external_embedding"] == "permission_required" else "unknown",
         "evidence_note": use["basis"],
     }
@@ -401,6 +406,10 @@ def canonical(candidate, valid_pdf_targets=()):
         if candidate["file_type"] == "xlsx" else "application/pdf"
     )
     asset = {"path": candidate["relative_path"], "role": "primary", "observed": observed, "reuse": rights}
+    if valid_restriction(use.get("processing_restriction")):
+        asset["processing_restrictions"] = [use["processing_restriction"]]
+    if authorization := candidate.get("academic_authorization"):
+        asset["academic_authorization"] = authorization
     if source["acquisition_url"]:
         asset["acquisition"] = {"requested_url": source["acquisition_url"],
                                 "evidence_note": "Frozen acquisition CSV URL. See disposition for endpoint result."}
@@ -431,6 +440,8 @@ def canonical(candidate, valid_pdf_targets=()):
         "adapter_context": {"phase": "V2 Phase 1", "disposition": candidate["disposition"],
                             "use_permissions": use, "relationships": candidate["relationships"]},
     }
+    if authorization:
+        record["academic_authorization"] = authorization
     if relations:
         record["relations"] = relations
     for key in ("official_url", "publication_date", "edition", "identifiers", "content_languages"):
@@ -593,10 +604,9 @@ def build_workbooks(out, audit, candidates):
                               and rel["comparison_workbook"] in by_path],
         })
         if r["structured_pilot"]:
-            require(r["rights"]["local_extraction"] == "unresolved", "Review structured execution policy before enabling")
             planned.append({
                 "candidate_id": r["candidate_id"], "relative_path": path, "sha256": r["sha256"], "bytes": r["bytes"],
-                "pilot_role": r["structured_pilot"], "status": "held", "reasons": r["reasons"],
+                "pilot_role": r["structured_pilot"], "status": "selected_for_local_staging", "reasons": r["reasons"],
                 "sheets": [{"name": s["name"], "role": s["role"], "header_row": s["header_row"],
                             "expected_record_like_rows": s["counts"]["record_like_rows"]} for s in sheets],
             })
@@ -612,9 +622,11 @@ def build_workbooks(out, audit, candidates):
                     f"Workbook relationship target missing: {workbook}/{sheet}")
     write_jsonl(out / "pharma-workbook-inventory.jsonl", inventory)
     write_json(out / "pharma-workbook-selection.json", {
-        "schema_version": 1, "collection_root": str(ROOTS[PHARMA]), "executable_workbooks": [],
+        "schema_version": 1, "collection_root": str(ROOTS[PHARMA]),
+        "academic_authorization": OWNER_DECLARATION,
+        "executable_workbooks": [r["candidate_id"] for r in workbooks if not r["concrete_processing_restriction"]],
         "planned_pilot_workbooks": planned,
-        "excluded_or_deferred": [r["candidate_id"] for r in workbooks if not r["structured_pilot"]],
+        "excluded_or_deferred": [r["candidate_id"] for r in workbooks if r["concrete_processing_restriction"]],
         "source_format": "xlsx", "citation_locator": ["sha256", "sheet_name", "physical_row", "column"],
         "release_eligible": False,
     })
