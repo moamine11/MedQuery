@@ -1,0 +1,161 @@
+{
+  "generated_utc": "2026-12-08T19:40:27.394811+00:00",
+  "root": "C:\\Users\\ACER 2022\\MedQuery",
+  "python_executable": "C:\\Users\\ACER 2022\\MedQuery\\.venv\\Scripts\\python.exe",
+  "interpreter": {
+    "is_venv": true,
+    "prefix": "C:\\Users\\ACER 2022\\MedQuery\\.venv",
+    "base_prefix": "C:\\Users\\ACER 2022\\AppData\\Local\\Programs\\Python\\Python311",
+    "status": "PASS"
+  },
+  "checks": [
+    {
+      "name": "Python compile check",
+      "status": "PASS",
+      "return_code": 0,
+      "started_utc": "2026-12-08T19:40:02.927619+00:00",
+      "command": [
+        "C:\\Users\\ACER 2022\\MedQuery\\.venv\\Scripts\\python.exe",
+        "-m",
+        "compileall",
+        "-q",
+        "retrieval",
+        "experiments/retrieval"
+      ],
+      "log": "compileall.log"
+    },
+    {
+      "name": "Full repository unittest suite",
+      "status": "FAIL",
+      "return_code": 1,
+      "started_utc": "2026-12-08T19:40:03.136126+00:00",
+      "command": [
+        "C:\\Users\\ACER 2022\\MedQuery\\.venv\\Scripts\\python.exe",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ],
+      "log": "full_unittest.log",
+      "details": "tests_run=95; see full_unittest.log"
+    },
+    {
+      "name": "Recalculate metrics from saved benchmark results",
+      "status": "PASS",
+      "return_code": 0,
+      "started_utc": "2026-12-08T19:40:13.628364+00:00",
+      "command": [
+        "C:\\Users\\ACER 2022\\MedQuery\\.venv\\Scripts\\python.exe",
+        "C:\\Users\\ACER 2022\\MedQuery\\experiments\\retrieval\\evaluate_results.py"
+      ],
+      "log": "evaluation.log"
+    },
+    {
+      "name": "Benchmark artifact integrity (10 queries × 4 methods)",
+      "status": "PASS",
+      "details": "40 runs; 200 ranked passages; CSV rows=200",
+      "log": "benchmark_artifact_check.json"
+    },
+    {
+      "name": "Read-only database/corpus/filter smoke test",
+      "status": "PASS",
+      "details": "loaded=14610; filtered=13086; excluded=1524",
+      "log": "database_smoke.json"
+    },
+    {
+      "name": "Git diff whitespace check",
+      "status": "PASS",
+      "return_code": 0,
+      "started_utc": "2026-12-08T19:40:27.306463+00:00",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "log": "git_diff_check.log"
+    }
+  ],
+  "benchmark_artifacts": {
+    "benchmark_queries": 10,
+    "result_runs": 40,
+    "methods": [
+      "BM25",
+      "DENSE",
+      "HYBRID",
+      "HYBRID_RERANKED"
+    ],
+    "unique_result_queries": 10,
+    "ranked_passages_in_json": 200,
+    "ranked_rows_in_csv": 200,
+    "judgement_status_counts": {
+      "provisional_seed": 10
+    },
+    "relevant_chunk_ids_per_query": {
+      "CKD-001-EN-FR": 1,
+      "HTA-001-EN-FR": 1,
+      "HTA-002-FR-FR": 2,
+      "HTA-003-AR-FR": 2,
+      "HIV-001-FR-EN": 1,
+      "HIV-002-AR-EN": 1,
+      "ENDO-001-EN-EN": 2,
+      "KTR-001-FR-EN": 1,
+      "T2D-001-AR-EN": 1,
+      "HBV-001-EN-EN": 1
+    },
+    "labels_are_provisional": true
+  },
+  "database_smoke": {
+    "database": "medical_rag",
+    "database_user": "medical_user",
+    "original_passages": 14610,
+    "eligible_passages_after_filters": 13086,
+    "excluded_passages": 1524,
+    "sample_filter_checks": {
+      "arabic_title_page_24052_excluded": true,
+      "arabic_bibliography_24058_excluded": true,
+      "arabic_clinical_passage_24133_kept": true
+    }
+  },
+  "evaluation_summary": [
+    {
+      "method": "BM25",
+      "queries_evaluated": "10",
+      "precision_at_5": "0.08",
+      "recall_at_5": "0.2",
+      "mrr": "0.2",
+      "mean_latency_seconds": "6.554260000000001",
+      "judgement_status": "provisional_seed_labels"
+    },
+    {
+      "method": "DENSE",
+      "queries_evaluated": "10",
+      "precision_at_5": "0.08",
+      "recall_at_5": "0.25",
+      "mrr": "0.25",
+      "mean_latency_seconds": "7.11172",
+      "judgement_status": "provisional_seed_labels"
+    },
+    {
+      "method": "HYBRID",
+      "queries_evaluated": "10",
+      "precision_at_5": "0.06000000000000001",
+      "recall_at_5": "0.15",
+      "mrr": "0.15",
+      "mean_latency_seconds": "7.226039999999999",
+      "judgement_status": "provisional_seed_labels"
+    },
+    {
+      "method": "HYBRID_RERANKED",
+      "queries_evaluated": "10",
+      "precision_at_5": "0.08",
+      "recall_at_5": "0.25",
+      "mrr": "0.2",
+      "mean_latency_seconds": "137.89513",
+      "judgement_status": "provisional_seed_labels"
+    }
+  ],
+  "all_technical_checks_passed": false,
+  "relevance_labels_are_provisional": true
+}

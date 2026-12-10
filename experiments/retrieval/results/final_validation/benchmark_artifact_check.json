@@ -1,0 +1,29 @@
+{
+  "benchmark_queries": 10,
+  "result_runs": 40,
+  "methods": [
+    "BM25",
+    "DENSE",
+    "HYBRID",
+    "HYBRID_RERANKED"
+  ],
+  "unique_result_queries": 10,
+  "ranked_passages_in_json": 200,
+  "ranked_rows_in_csv": 200,
+  "judgement_status_counts": {
+    "provisional_seed": 10
+  },
+  "relevant_chunk_ids_per_query": {
+    "CKD-001-EN-FR": 1,
+    "HTA-001-EN-FR": 1,
+    "HTA-002-FR-FR": 2,
+    "HTA-003-AR-FR": 2,
+    "HIV-001-FR-EN": 1,
+    "HIV-002-AR-EN": 1,
+    "ENDO-001-EN-EN": 2,
+    "KTR-001-FR-EN": 1,
+    "T2D-001-AR-EN": 1,
+    "HBV-001-EN-EN": 1
+  },
+  "labels_are_provisional": true
+}

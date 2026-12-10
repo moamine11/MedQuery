@@ -7,7 +7,6 @@ import math
 import os
 from pathlib import Path
 import re
-import resource
 import tempfile
 from time import perf_counter
 
@@ -312,29 +311,49 @@ def verify_cpu_gpu_compatibility(
 def _atomic_write_text(target, content):
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as stream:
-        temp = Path(stream.name)
-        try:
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            delete=False,
+        ) as stream:
+            temp = Path(stream.name)
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-            temp.replace(target)
-        finally:
+
+        # Close the temporary file before replacing the target.
+        temp.replace(target)
+    finally:
+        if temp is not None:
             temp.unlink(missing_ok=True)
 
 
 def _atomic_write_jsonl(target, rows):
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as stream:
-        temp = Path(stream.name)
-        try:
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            delete=False,
+        ) as stream:
+            temp = Path(stream.name)
             for row in rows:
-                stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+                stream.write(
+                    json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
+                )
             stream.flush()
             os.fsync(stream.fileno())
-            temp.replace(target)
-        finally:
+
+        # Close the temporary file before replacing the target.
+        temp.replace(target)
+    finally:
+        if temp is not None:
             temp.unlink(missing_ok=True)
 
 
@@ -361,7 +380,14 @@ def _load_valid_cache(cache_path, spec):
 
 
 def _peak_rss_mib():
-    # Linux ru_maxrss is in KiB.
+    """Return peak RSS in MiB where the resource module is available."""
+    try:
+        import resource
+    except ImportError:
+        # Windows does not provide the Unix resource module.
+        return None
+
+    # Linux ru_maxrss is reported in KiB.
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 3)
 
 
