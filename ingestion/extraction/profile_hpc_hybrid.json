@@ -1,0 +1,13 @@
+{
+  "workers": 1,
+  "worker_memory_mib": 3072,
+  "memory_budget_mib": 12288,
+  "dpi": 288,
+  "optional_timeout_seconds": 180,
+  "page_timeout_seconds": 600,
+  "ocr_languages": {"en":"eng", "fr":"fra+eng", "ar":"ara+eng", "es":"spa+eng", "mixed":"fra+ara+eng", "und":"eng+fra"},
+  "docling_enabled": false,
+  "gpu_ocr_required": true,
+  "surya_required": true,
+  "paddle_enabled": true
+}

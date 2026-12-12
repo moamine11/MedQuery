@@ -11,10 +11,24 @@ from uuid import uuid4
 from psycopg import errors
 
 from integration_database import connect
-from ingestion.academic_policy import OWNER_DECLARATION
+from ingestion.academic_policy import OWNER_DECLARATION, materialize_restrictions, processing_decision
 from ingestion.chunking import read_jsonl, write_jsonl
 from ingestion.embeddings import DEFAULT_MODEL, format_passage_input, get_model_spec, input_digest
 from ingestion.storage import load_pipeline_outputs, research_retrieve
+
+
+def _materialize_legacy_inventory_for_test(source, target):
+    """Create a revised test inventory; never mutate frozen artifacts or policy."""
+    rows = read_jsonl(source)
+    for entry in rows:
+        meta = entry.get("metadata") or entry.get("original_metadata") or {}
+        for node in [meta, *meta.get("assets", [])]:
+            context = node.get("adapter_context") or {}
+            if ("processing_restrictions" not in node
+                    and isinstance(context.get("original_csv_row"), dict)):
+                node["processing_restrictions"] = materialize_restrictions(node)
+    write_jsonl(target, rows)
+    return target
 
 
 def _unit_vec(seed_idx, dims=384):
@@ -384,6 +398,27 @@ class StorageIntegrationTests(unittest.TestCase):
         self.assertEqual(second["pages_inserted"], 0)
         self.assertEqual(second["attempts_recorded"], 0)
 
+    def test_legacy_inventory_fixture_preserves_restriction_enforcement(self):
+        source = self.dir / "frozen.jsonl"
+        target = self.dir / "revised.jsonl"
+        benign = {"adapter_context": {"original_csv_row": {"document_id": "benign"}}}
+        restricted = {"adapter_context": {"original_csv_row": {
+            "document_id": "MQ-TG-NICE-CG999",
+            "rights_evidence_url": "https://www.nice.org.uk/terms-and-conditions",
+            "ai_reuse_condition": "Project AI and international use require NICE approval and licence.",
+        }}}
+        existing = {**benign, "processing_restrictions": [{"code": "malformed_fixture"}]}
+        write_jsonl(source, [{"metadata": node} for node in (benign, restricted, existing)])
+        original = source.read_bytes()
+        _materialize_legacy_inventory_for_test(source, target)
+        revised = [r["metadata"] for r in read_jsonl(target)]
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(revised[0]["processing_restrictions"], [])
+        self.assertTrue(revised[1]["processing_restrictions"])
+        self.assertEqual(revised[2], existing)
+        for node, expected in zip(revised, (True, False, False)):
+            self.assertEqual(processing_decision(node, {}, batch_authorization=OWNER_DECLARATION).eligible, expected)
+
     def test_pilot_artifacts_load_and_cosine_retrieve_with_citations(self):
         manifest_path = Path("data/ingestion/phase5/extraction_selection_manifest.json")
         ext_dir = Path("data/ingestion/phase5/comparison_corpus")
@@ -392,10 +427,22 @@ class StorageIntegrationTests(unittest.TestCase):
         if not (manifest_path.is_file() and (emb_dir / "chunk_embeddings.jsonl").is_file()):
             self.skipTest("Phase 5/6 pilot artifacts not present")
 
+        # Phase 5 inventories predate the explicit restriction evidence contract.
+        # Rebuild only test copies from the frozen catalogue evidence; the loader
+        # still evaluates authorization and restrictions normally on both passes.
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        inventory_paths = [
+            _materialize_legacy_inventory_for_test(
+                Path(source), self.dir / "legacy_inventory" / f"{i}.jsonl"
+            )
+            for i, source in enumerate(manifest["inventories"].values())
+        ]
+
         test_pv = f"phase7_test_{self.key}"
         summary = load_pipeline_outputs(
             self.db,
             manifest_path=manifest_path,
+            inventory_paths=inventory_paths,
             extract_dir=ext_dir,
             chunk_dir=chk_dir,
             embed_dir=emb_dir,
@@ -415,6 +462,7 @@ class StorageIntegrationTests(unittest.TestCase):
         again = load_pipeline_outputs(
             self.db,
             manifest_path=manifest_path,
+            inventory_paths=inventory_paths,
             extract_dir=ext_dir,
             chunk_dir=chk_dir,
             embed_dir=emb_dir,

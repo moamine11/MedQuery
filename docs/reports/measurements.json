@@ -1,0 +1,245 @@
+{
+  "asset_outcome": {
+    "excluded": 12,
+    "research": 354,
+    "review": 68,
+    "uncited": 47
+  },
+  "block_status": {
+    "decorative": 14412,
+    "extracted": 294764,
+    "needs_review": 295332
+  },
+  "characters": {
+    "max": 4307,
+    "median": 591,
+    "min": 1,
+    "p95": 1664
+  },
+  "document_outcome": {
+    "excluded": 12,
+    "research": 354,
+    "review": 67,
+    "uncited": 46
+  },
+  "duplicates": {
+    "shared_exact": 66,
+    "unique_case_space": 38221,
+    "unique_exact": 38282
+  },
+  "edition": {
+    "absent": 278,
+    "present": 203
+  },
+  "evaluation": {
+    "ar": {
+      "cited": 5,
+      "matches": 1,
+      "top": 0.8885
+    },
+    "en": {
+      "cited": 5,
+      "matches": 5,
+      "top": 0.8962
+    },
+    "fr": {
+      "cited": 5,
+      "matches": 5,
+      "top": 0.9246
+    },
+    "lookup": 5
+  },
+  "evidence_role": {
+    "administrative": 21,
+    "clinical_candidate": 71,
+    "educational": 147,
+    "historical": 10,
+    "supporting": 232
+  },
+  "language": {
+    "ar": 2016,
+    "en": 20391,
+    "es": 253,
+    "fr": 16661,
+    "ja": 19,
+    "mul": 69,
+    "ru": 73,
+    "und": 851,
+    "zh": 45
+  },
+  "layers": {
+    "core": 381,
+    "temporary": 100
+  },
+  "method": {
+    "native": 19510,
+    "paddle": 352,
+    "poppler": 15,
+    "surya": 4,
+    "tesseract": 1232
+  },
+  "mixed": {
+    "review_pages_contributing": 4857,
+    "sanitized_pages": 12
+  },
+  "outcome": {
+    "alias": 563,
+    "excluded": 390,
+    "research": 21216,
+    "review": 18209
+  },
+  "page_outcome": {
+    "alias": 164,
+    "excluded": 225,
+    "research": 11351,
+    "review": 5445,
+    "uncited": 3928
+  },
+  "page_status": {
+    "blank": 82,
+    "decorative": 1,
+    "extracted": 9648,
+    "needs_review": 11380,
+    "unreadable": 2
+  },
+  "pharma": {
+    "import_issues": 141367,
+    "missing_brand_name": 27,
+    "missing_dci_name": 27,
+    "missing_form": 86,
+    "missing_strength": 1068,
+    "repeated_keys": 128043,
+    "rows": 141367,
+    "states": {
+      "non_renewed": 22856,
+      "null": 4485,
+      "registered": 72698,
+      "suspended": 87,
+      "unknown": 1338,
+      "withdrawn": 39903
+    },
+    "unlinked": 27,
+    "unparsed_strength": 54590,
+    "variant_strength_keys": 148
+  },
+  "reasons": {
+    "companion": 445,
+    "context_only": 5585,
+    "fragment": 2356,
+    "language_out": 390,
+    "language_unknown": 920,
+    "nonprose": 1334,
+    "ocr_sensitive": 1205,
+    "page_order_or_layer": 1460,
+    "quantity_or_dose": 8833,
+    "reference_section": 1799,
+    "script_mismatch": 1320,
+    "visual_dependency": 560
+  },
+  "research_languages": {
+    "ar": 132,
+    "en": 10217,
+    "fr": 10867
+  },
+  "research_roles": {
+    "clinical_candidate": 8975,
+    "educational": 2170,
+    "supporting": 10071
+  },
+  "reviews": {
+    "arabic_candidate_disagreement": 6335,
+    "critical_token_disagreement": 11222,
+    "expected_pixel_text_unavailable": 16,
+    "low_ocr_confidence": 1116,
+    "low_visual_detail_unclassified": 139,
+    "missing_text": 44,
+    "ocr_critical_text_requires_source_check": 16975,
+    "possible_unverified_table_continuation": 1217,
+    "potential_structure_dependency": 4201,
+    "structure_extent_unverified": 2787,
+    "surya_table_budget_exceeded": 146,
+    "suspect_text_layer": 67,
+    "suspicious_glyphs": 8324,
+    "unresolved_figure_relationship": 2533,
+    "unresolved_table_relationship": 9925,
+    "unverified_reading_order": 3708,
+    "vertical_text_order_unverified": 7996,
+    "vlm_region_budget_deferred": 147,
+    "vlm_region_failed": 135,
+    "vlm_visual_evidence_unverified": 3114
+  },
+  "samples": {
+    "arabic_ocr": {
+      "common_tokens": 153,
+      "different_numbers": 6,
+      "identical_sequence": 0,
+      "sample": 8,
+      "selected_tokens": 506
+    },
+    "figure": {
+      "common_tokens": 2514,
+      "different_numbers": 2,
+      "identical_sequence": 6,
+      "sample": 8,
+      "selected_tokens": 2529
+    },
+    "mg": {
+      "common_tokens": 3167,
+      "different_numbers": 0,
+      "identical_sequence": 8,
+      "sample": 8,
+      "selected_tokens": 3167
+    },
+    "native": {
+      "common_tokens": 2660,
+      "different_numbers": 1,
+      "identical_sequence": 6,
+      "sample": 8,
+      "selected_tokens": 2660
+    },
+    "order": {
+      "common_tokens": 2383,
+      "different_numbers": 2,
+      "identical_sequence": 6,
+      "sample": 8,
+      "selected_tokens": 3264
+    },
+    "rotated": {
+      "common_tokens": 2030,
+      "different_numbers": 0,
+      "identical_sequence": 5,
+      "sample": 5,
+      "selected_tokens": 2030
+    },
+    "table": {
+      "common_tokens": 2968,
+      "different_numbers": 0,
+      "identical_sequence": 7,
+      "sample": 8,
+      "selected_tokens": 2968
+    }
+  },
+  "source_type": {
+    "clinical_protocols_ministry_directives": 31,
+    "pharmaceutical_formularies": 10,
+    "therapeutic_guidelines": 331,
+    "treatment_protocols": 109
+  },
+  "spans": {
+    "alias": 1047,
+    "excluded": 2854,
+    "research": 156484,
+    "review": 133074
+  },
+  "structured": {
+    "candidate_cells": 358852,
+    "figures": 2533,
+    "tables": 9925
+  },
+  "tokens": {
+    "max": 450,
+    "median": 155,
+    "min": 1,
+    "p95": 398
+  }
+}

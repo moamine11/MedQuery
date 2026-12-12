@@ -1,0 +1,130 @@
+{
+  "baseline_digest": "473cf48c4d23d01a1c7403120f9ef27620879e32a6a735a2067f0105ff9ea2ab",
+  "distinct_texts": 17267,
+  "files_checked": 1087,
+  "models": [
+    [
+      "intfloat/multilingual-e5-small",
+      "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+      "4f4ea1a52fe261bd2ba0dabb8b2edc11ba3670d602948fe1eac22079407a4892",
+      "e5_passage_v1",
+      "cosine"
+    ]
+  ],
+  "pending": 48,
+  "pending_list": 46,
+  "pending_processed": 0,
+  "phases": {
+    "5": {
+      "assets": 147,
+      "batches": 12,
+      "chunk_flag_true": 0,
+      "chunks": 3245,
+      "embeddings": 3245,
+      "inventory_refs": 0,
+      "languages": {
+        "en": 344,
+        "es": 78,
+        "fr": 2631,
+        "und": 192
+      },
+      "load_flag_true_batches": 0,
+      "manifest_ineligible": 0,
+      "pages": 1796,
+      "record_keys": 147,
+      "review_items": 8005,
+      "spans": 19626,
+      "statuses": {
+        "blank": 3,
+        "extracted": 522,
+        "needs_review": 1271
+      },
+      "touch_review": 2627
+    },
+    "7": {
+      "assets": 94,
+      "batches": 16,
+      "chunk_flag_true": 0,
+      "chunks": 3639,
+      "embeddings": 3639,
+      "inventory_refs": 0,
+      "languages": {
+        "ar": 106,
+        "en": 2363,
+        "es": 74,
+        "fr": 300,
+        "ja": 19,
+        "ru": 73,
+        "und": 659,
+        "zh": 45
+      },
+      "load_flag_true_batches": 0,
+      "manifest_ineligible": 0,
+      "pages": 2301,
+      "record_keys": 94,
+      "review_items": 6469,
+      "spans": 31545,
+      "statuses": {
+        "extracted": 838,
+        "needs_review": 1463
+      },
+      "touch_review": 2306
+    },
+    "9": {
+      "assets": 5,
+      "batches": 5,
+      "chunk_flag_true": 0,
+      "chunks": 4135,
+      "embeddings": 4135,
+      "inventory_refs": 0,
+      "languages": {
+        "ar": 912,
+        "en": 1278,
+        "fr": 1945
+      },
+      "load_flag_true_batches": 0,
+      "manifest_ineligible": 0,
+      "pages": 2630,
+      "record_keys": 5,
+      "review_items": 12768,
+      "spans": 30548,
+      "statuses": {
+        "extracted": 1517,
+        "needs_review": 1113
+      },
+      "touch_review": 1632
+    },
+    "10": {
+      "assets": 97,
+      "batches": 16,
+      "chunk_flag_true": 0,
+      "chunks": 7459,
+      "embeddings": 7459,
+      "inventory_refs": 0,
+      "languages": {
+        "en": 7459
+      },
+      "load_flag_true_batches": 0,
+      "manifest_ineligible": 0,
+      "pages": 4438,
+      "record_keys": 97,
+      "review_items": 6699,
+      "spans": 61821,
+      "statuses": {
+        "blank": 1,
+        "extracted": 2643,
+        "needs_review": 1794
+      },
+      "touch_review": 2979
+    }
+  },
+  "receipt_files": 761,
+  "scope": {
+    "baseline": 138,
+    "hpc": 343,
+    "language_excluded": 18,
+    "owner_excluded": 85,
+    "pending": 48
+  },
+  "unlisted": 2
+}

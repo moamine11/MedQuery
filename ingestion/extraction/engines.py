@@ -43,6 +43,33 @@ class PageEngines:
             ) > 1:
                 raise ValueError("Poppler page geometry does not match displayed CropBox")
             return raw
+        if name == "paddle" and self.tools.get("paddle_gpu"):
+            from .gpu_ocr import call
+            if region is not None:
+                raise ValueError("GPU OCR supports full pages only")
+            return call(self.tools["paddle_gpu"], {
+                "op": "ocr", "identity": self.tools["paddle_gpu_identity"],
+                "path": str(self.path), "physical_page": self.physical_page,
+                "language": language, "dpi": self.profile["dpi"],
+                "max_pixels": self.profile["max_pixels"],
+            }, self.profile["optional_timeout_seconds"])
+        if name in {"vlm_figure", "vlm_table", "vlm_unresolved"}:
+            from .gpu_ocr import call
+            return call(self.tools["vlm_gpu"], {
+                "op": "visual", "identity": self.tools["vlm_gpu_identity"],
+                "kind": name.removeprefix("vlm_"), "path": str(self.path),
+                "physical_page": self.physical_page, "dpi": self.profile["dpi"],
+                "max_pixels": self.profile["max_pixels"], "region": region,
+            }, self.profile["optional_timeout_seconds"])
+        if name in {"surya", "surya_tables"}:
+            from .gpu_ocr import call
+            return call(self.tools["surya_gpu"], {
+                "op": "ocr" if name == "surya" else "table",
+                "identity": self.tools["surya_gpu_identity"],
+                "path": str(self.path), "physical_page": self.physical_page,
+                "dpi": self.profile["dpi"], "max_pixels": self.profile["max_pixels"],
+                "region": region,
+            }, self.profile["optional_timeout_seconds"])
         if name in {"docling", "paddle"}:
             if not self.tools.get(name):
                 raise FileNotFoundError(f"{name} environment or model directory missing")

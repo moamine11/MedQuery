@@ -1,0 +1,14 @@
+# Private R1 controls
+
+The owner reports temporary NICE, IDSA and ESC academic permission with deletion after presentation. Correspondence was not inspected. Internal processing and local preparation are covered by the owner declaration and R1 instruction. External distribution, clinical use, production and public release are outside this decision. Confirm named recipients, private storage and transfer scope before any handoff. Keep all data, database credentials, model inputs, search output and evaluation excerpts off Git and external services.
+
+The owner is the deletion coordinator. Record the presentation date, custodians and every copy privately. Apply the trigger after presentation. No automatic deletion is scheduled. The original register contains 99 source entries, including two outside the 97 processed temporary assets. Preserve it unchanged and cover those two originals too. R1 conservatively adds three potential issuer, title or path matches beyond that batch. This metadata screen can miss unlabelled material. Recheck the publisher inventory before retention decisions.
+
+## Inventory and verification at the trigger
+
+- Use temporary/retention_register.json for HPC roots and aliases, temporary/removal.json for the 100 processed hashes and temporary/assets.jsonl for source records. Include local data/raw, project archives, alternate paths, ENSIA source snapshots, runs, recovery copies, model input caches, indexes and derived exports. Check for additional issuer matches before retaining anything.
+- Treat the entire private handover directory as mixed. This includes the original export ZIP, medquery_final_corpus.zip, release1/baseline.jsonl, the per-hash intermediates, inventory and logs, and the private working directory under /dev/shm/medquery-r1-UID. Clear all covered copies. The original consolidation database and other older stores also require review for publisher matches.
+- In each restored R1 store enumerate SELECT sha FROM corpus.assets WHERE temporary. Compare against the removal inventory. The asset foreign keys cascade to every associated page, block, passage, citation and embedding. Prefer retirement of the entire mixed instance and its storage volumes, snapshots, WAL, backups and replicas. Row deletion alone cannot erase historical disk copies. Retain only separately authorized material after reconciliation.
+- Include notebooks, teammate extractions, caches, retrieval logs, prompts, annotations, backups and training derivatives. Obtain custodian confirmations and verify no matched files, database rows or search results remain. Keep only permitted aggregate evidence of completion.
+
+Clinical views remain closed. No pharmaceutical review was invented. The curator audit is a restricted staging interface. Apply the [academic policy](../ACADEMIC_ASSET_POLICY.md) and the original terms to any new revision.

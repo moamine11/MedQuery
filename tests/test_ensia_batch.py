@@ -60,6 +60,30 @@ class EnsiaBatchTests(unittest.TestCase):
             hpc_v2.write_json(approval, corpus)
             self.assertIsNone(ensia_batch.decision(selection, approval)[2])
 
+    def test_expanded_collections_preserve_authorization_gate(self):
+        key = "MQ-V2-collection-test"
+        selection = {"v2_scope": "future_private_academic_V2_delta",
+                     "v2_phase": "1-academic-revision"}
+        approval = {"transfer_authorized": True, "source_selection_sha256": "test-digest",
+                    "transfer_ready_assets": [{"asset_key": key, "sha256": "a" * 64}]}
+        for collection in ("therapeutic_guidelines", "pharmaceutical_formularies",
+                           "treatment_protocols", "clinical_protocols_ministry_directives"):
+            with self.subTest(collection=collection):
+                asset = {"asset_key": key, "record_id": key, "primary_asset_key": key,
+                         "annex_asset_keys": [], "collection": collection, "sha256": "a" * 64,
+                         "v2_pilot_only": False, "academic_authorization": dict(OWNER_DECLARATION),
+                         "v2_hpc": {"private_academic_hpc_processing": "conditional_private_academic"}}
+                selection["eligible_assets"] = [asset]
+                self.assertEqual(hpc_v2.approved_assets(selection, approval, "test-digest"), {key: asset})
+                denied = {**asset, "academic_authorization": {
+                    **OWNER_DECLARATION, "academic_processing_allowed": False}}
+                selection["eligible_assets"] = [denied]
+                with self.assertRaisesRegex(ValueError, "Outside the approved V2 delta"):
+                    hpc_v2.approved_assets(selection, approval, "test-digest")
+        selection["eligible_assets"] = [{**asset, "collection": "unknown_collection"}]
+        with self.assertRaisesRegex(ValueError, "Outside the approved V2 delta"):
+            hpc_v2.approved_assets(selection, approval, "test-digest")
+
     def test_validate_exact_noncontiguous_page_identities(self):
         item = {"record_id": "test", "sha256": "a" * 64, "pages": 4}
         assets = {"test": item}

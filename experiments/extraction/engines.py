@@ -74,7 +74,10 @@ def native(page, config, *, sorted_text=False, structure=False):
                     headings.append({"text": text, "bbox": pdf_box(page, line["bbox"])})
     tables = []
     if structure:
-        for table in page.find_tables().tables:
+        finder = page.find_tables()
+        if finder is None:
+            raise ValueError("Native table detection returned no result")
+        for table in finder.tables:
             cells = []
             for ri, (row, values) in enumerate(zip(table.rows, table.extract())):
                 for ci, (box, value) in enumerate(zip(row.cells, values)):

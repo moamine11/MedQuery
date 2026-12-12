@@ -86,3 +86,13 @@ notebooks/*.nbconvert.*
 *~
 .DS_Store
 Thumbs.db
+
+# Private local instructions, historical run notes and expanded handovers
+/MEDQUERY_CODEX_*.md
+/docs/MEDQUERY_HANDOVER.md
+/docs/ingestion/phase3-validation/
+/docs/ingestion/phase4a/
+/docs/ingestion/phase4b/
+/docs/ingestion/finalization/
+/medquery_private_handover/
+/medquery_final_corpus/

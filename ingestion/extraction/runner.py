@@ -144,6 +144,72 @@ def process_job(request, key, checkpoint, scratch, resume):
     return failed_page(request["context"], attempts[-1]["error"]), {"outcome": "failed", "attempts": attempts}
 
 
+# Exact worker/runner baselines from the pre-recovery implementation. No other
+# engine, setting, input or pipeline changes are eligible for cross-version reuse.
+_RECOVERY_BASE_CODE = {
+    "ingestion/extraction/worker.py": "b59819354c672c745394ddd3e07204c49a104ee30199078f2958e0aaa9617f1c",
+    "ingestion/extraction/runner.py": "4676a765da05db74e0ee1e65e955bacd5d4e75f58baa994963b031708136925f",
+}
+
+
+def recovery_source(output, identity, profile, versions, resume):
+    old = output.with_name(output.name + ".pre-recovery")
+    if not resume or os.getenv("MEDQUERY_REUSE_PRE_RECOVERY") != "1" or not old.exists():
+        return None
+    previous = json.loads((old / "identity.json").read_text())
+    summary = json.loads((old / "summary.json").read_text())
+    if old.is_symlink() or any(previous.get(k) != v for k, v in identity.items()
+                              if k != "configuration_fingerprint"):
+        raise ValueError("Recovery source selection or pipeline differs")
+    old_versions = summary["engines"]
+    if summary["profile"] != profile or not summary["page_statuses"].get("failed"):
+        raise ValueError("Recovery requires the original profile and a failed extraction")
+    baseline = _RECOVERY_BASE_CODE
+    if (os.getenv("MEDQUERY_V9_TABLE_RECOVERY") == "1"
+            and output.resolve() == ROOT / "data/ingestion/v2/hpc" / "d89a9e053c329f245241d2628f4588d316d753df6936dc533c8cf739cc3ede8a-visual-corpus" / "extract"
+            and previous["configuration_fingerprint"] == "edb36aec76f7ddc3a59bc4fecb3af10e1c16409bde9fa29f071ab4b58c366dcc"):
+        # Only the exact failed V9 Arabic MSF extraction is eligible.
+        baseline = {
+            "experiments/extraction/engines.py": "10437f6e218f41e5603a48415fc4685b7b019c563e64de336ba86af15a427eae",
+            "ingestion/extraction/runner.py": "0d783c08743721440607f9b6a328dc3ba48d6818706265983ad85dd3646feb74",
+        }
+    if any(old_versions["code"].get(k) != v for k, v in baseline.items()):
+        raise ValueError("Recovery source code baseline differs")
+    def without_changed_code(value):
+        return {**value, "code": {k: v for k, v in value["code"].items() if k not in baseline}}
+    if without_changed_code(old_versions) != without_changed_code(versions):
+        raise ValueError("Recovery engines or unrelated code changed")
+    settings = {k: v for k, v in profile.items() if k not in {"workers", "memory_budget_mib", "retries"}}
+    old_key = fingerprint({"profile": settings, "engines": old_versions, "pipeline": PIPELINE_VERSION})
+    if previous["configuration_fingerprint"] != old_key or any(summary.get(k) != v for k, v in previous.items()):
+        raise ValueError("Recovery source configuration fingerprint mismatch")
+    return old, old_key
+
+
+def recover_checkpoint(source, context, asset, checkpoint, key):
+    if source is None or checkpoint_read(checkpoint, key) is not None:
+        return False
+    old, old_configuration = source
+    old_key = fingerprint({"context": context, "configuration": old_configuration,
+                           "source_bytes": asset.size, "physical_pages": asset.pages})
+    prior = checkpoint_read(old / "checkpoints" / f"{old_key}.json", old_key)
+    if (not isinstance(prior, dict) or any(prior.get(k) != v for k, v in context.items())
+            or prior.get("status") not in {"extracted", "needs_review", "blank", "decorative", "low_detail"}
+            or prior.get("contract_version") != CONTRACT_VERSION
+            or prior.get("retrieval_eligible") is not False):
+        return False
+    # Keep the original checksum/configuration and never mutate the old checkpoint.
+    page = {**prior, "recovery_provenance": {
+        "original_configuration_fingerprint": old_configuration,
+        "original_checkpoint_key": old_key, "original_page_sha256": fingerprint(prior),
+        "method": ("verified_checkpoint_reuse_native_table_none_fix"
+                   if old_configuration == "edb36aec76f7ddc3a59bc4fecb3af10e1c16409bde9fa29f071ab4b58c366dcc"
+                   else "verified_checkpoint_reuse_worker_transport_and_raster_fix"),
+    }}
+    checkpoint_write(checkpoint, key, page)
+    return True
+
+
 def run(root, assets, excluded, output, profile, tools, versions, *, resume, progress, asset_roots=None):
     start = perf_counter()
     output.mkdir(parents=True, exist_ok=True)
@@ -161,13 +227,14 @@ def run(root, assets, excluded, output, profile, tools, versions, *, resume, pro
         identity_path = output / "identity.json"
         if identity_path.exists() and json.loads(identity_path.read_text()) != identity:
             raise ValueError("Output directory belongs to a different selection or extraction configuration")
+        previous_recovery = recovery_source(output, identity, profile, versions, resume)
         write_json(identity_path, identity)
         return run_locked(root, assets, excluded, output, profile, tools, versions, identity, resume, progress, start,
-                          asset_roots=asset_roots)
+                          asset_roots=asset_roots, recovery=previous_recovery)
 
 
 def run_locked(root, assets, excluded, output, profile, tools, versions, identity, resume, progress, start,
-               *, asset_roots=None):
+               *, asset_roots=None, recovery=None):
     checkpoints = output / "checkpoints"
     checkpoints.mkdir(exist_ok=True)
     states, engines, stats = Counter(), Counter(), []
@@ -194,9 +261,12 @@ def run_locked(root, assets, excluded, output, profile, tools, versions, identit
                         nonlocal done_pages
                         key = fingerprint({"context": context, "configuration": identity["configuration_fingerprint"],
                                            "source_bytes": asset.size, "physical_pages": asset.pages})
+                        checkpoint = checkpoints / f"{key}.json"
+                        if recovery is not None:
+                            recover_checkpoint(recovery, context, asset, checkpoint, key)
                         out = process_job({"snapshot": str(path), "context": context,
                                            "expected_pages": asset.pages, "profile": profile, "tools": tools},
-                                          key, checkpoints / f"{key}.json", scratch, resume)
+                                          key, checkpoint, scratch, resume)
                         with done_lock:
                             done_pages += 1
                             if total_pages >= 50 and (done_pages % 25 == 0 or done_pages == total_pages):
@@ -242,6 +312,7 @@ def run_locked(root, assets, excluded, output, profile, tools, versions, identit
         "page_worker_attempts": len(stats), "page_worker_failures": sum(s["outcome"] != "ok" for s in stats),
         "peak_worker_rss_mib": round(max((s["peak_rss_kib"] or 0 for s in stats), default=0) / 1024, 3),
         "elapsed_seconds": round(perf_counter() - start, 6), "engines": versions, "profile": profile,
+        "recovery_source_configuration": recovery[1] if recovery else None,
     }
     write_json(output / "summary.json", summary)
     return summary

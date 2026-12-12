@@ -50,7 +50,7 @@ def load_profile(path=None, *, workers=None):
         ("timeout_seconds", 1, 180), ("retries", 0, 2), ("max_pdf_mib", 1, 512),
         ("max_pixels", 100000, 50000000), ("dpi", 100, 400), ("ocr_workers", 1, 4),
         ("minimum_letters", 1, 500), ("region_max_count", 0, 12), ("arabic_min_letters", 1, 100),
-        ("minimum_column_lines", 2, 20), ("minimum_ocr_confidence", 0, 100),
+        ("vlm_max_regions", 1, 4), ("minimum_column_lines", 2, 20), ("minimum_ocr_confidence", 0, 100),
         ("heading_font_ratio", 1.01, 3),
     ):
         if not low <= profile[field] <= high:
@@ -104,7 +104,48 @@ def local_tools(profile):
             candidates.insert(0, Path(conda_tessdata))
         paths["tessdata"] = next((str(p) for p in candidates if p.is_dir()), paths["tessdata"])
     versions = {package: importlib.metadata.version(package) for package in ("PyMuPDF", "Pillow")}
+    endpoint = os.getenv("MEDQUERY_GPU_OCR_SOCKET")
+    if profile.get("gpu_ocr_required") and (not endpoint or not profile["paddle_enabled"]):
+        raise ValueError("GPU OCR profile requires MEDQUERY_GPU_OCR_SOCKET and paddle_enabled")
+    if endpoint and profile["paddle_enabled"]:
+        from .gpu_ocr import call
+        try:
+            description = call(endpoint, {"op": "describe"}, 10)
+        except RuntimeError as error:
+            raise ValueError("GPU OCR service unavailable") from error
+        if description["identity"] != fingerprint(description["description"]):
+            raise ValueError("Invalid GPU service identity")
+        paths.update(paddle_gpu=endpoint, paddle_gpu_identity=description["identity"], paddle=endpoint)
+        versions["paddle_gpu"] = description
+    if profile.get("surya_required"):
+        from .gpu_ocr import call
+        endpoint = os.getenv("MEDQUERY_SURYA_SOCKET")
+        if not endpoint:
+            raise ValueError("Surya profile requires MEDQUERY_SURYA_SOCKET")
+        try:
+            description = call(endpoint, {"op": "describe"}, 10)
+        except (OSError, RuntimeError) as error:
+            raise ValueError("Surya service unavailable") from error
+        if description["identity"] != fingerprint(description["description"]):
+            raise ValueError("Invalid Surya service identity")
+        paths.update(surya_gpu=endpoint, surya_gpu_identity=description["identity"])
+        versions["surya_gpu"] = description
+    if profile.get("vlm_required"):
+        from .gpu_ocr import call
+        endpoint = os.getenv("MEDQUERY_VLM_SOCKET")
+        if not endpoint:
+            raise ValueError("VLM profile requires MEDQUERY_VLM_SOCKET")
+        try:
+            description = call(endpoint, {"op": "describe"}, 10)
+        except (OSError, RuntimeError) as error:
+            raise ValueError("VLM service unavailable") from error
+        if description["identity"] != fingerprint(description["description"]):
+            raise ValueError("Invalid VLM service identity")
+        paths.update(vlm_gpu=endpoint, vlm_gpu_identity=description["identity"])
+        versions["vlm_gpu"] = description
     for name in ("docling", "paddle"):
+        if name == "paddle" and paths.get("paddle_gpu"):
+            continue
         if not profile[f"{name}_enabled"]:
             continue
         python = Path(

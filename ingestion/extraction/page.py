@@ -12,6 +12,7 @@ from .layout import (TABLE_CAPTION, comparable_geometry, dominant_direction, eng
 from .quality import arabic_quality, assess_block, relative_disagreement, scope_issue
 from .routing import choose_page, inspect_page, layout_needed, region_proposals, script_counts
 from .structure import build_figures, build_tables
+from .rotation import orientation_evidence
 
 
 def paragraph_blocks(lines):
@@ -52,11 +53,18 @@ def select_candidate(candidates, route, features, profile):
     if route in {"blank", "decorative", "low_detail"}:
         return "native"
     ocr = candidates.get("tesseract", {})
+    gpu = candidates.get("paddle", {})
+    if (route in {"weak_native", "garbled_native", "suspect_overlay"}
+            and gpu.get("diagnostics", {}).get("backend") == "paddle_gpu"
+            and gpu.get("lines") and confidence(gpu) is not None
+            and confidence(gpu) >= profile["minimum_ocr_confidence"]
+            and features["language"] not in {"mixed", "und"}):
+        return "paddle"
     if ocr.get("lines"):
         if route in {"suspect_overlay", "weak_native", "garbled_native"} or (
             route == "arabic_comparison" and (
                 any(reason in features["arabic_reasons"] for reason in ("rtl_suspicious_glyphs", "rtl_script_mismatch_or_mixed"))
-                or arabic_quality(ocr["source_text"]) < arabic_quality(candidates["native"]["source_text"])
+                or arabic_quality(ocr["source_text"]) < arabic_quality(candidates.get("native", {}).get("source_text", ""))
             )
         ):
             paddle = candidates.get("paddle")
@@ -67,7 +75,7 @@ def select_candidate(candidates, route, features, profile):
                 return "paddle"
             return "tesseract"
     if candidates.get("poppler", {}).get("lines") and (
-        route in {"weak_native", "garbled_native", "suspect_overlay"} or not candidates["native"]["lines"]
+        route in {"weak_native", "garbled_native", "suspect_overlay"} or not candidates.get("native", {}).get("lines")
     ):
         return "poppler"
     if not ocr.get("lines") and candidates.get("paddle", {}).get("lines"):
@@ -121,29 +129,52 @@ def process_page(engine, context):
     lang = features["language"]
     rtl = features["right_to_left"]
 
+    # Keep orientation-corrected geometry as evidence only. Do not change
+    # primary selection, normalization, table relationships or retrieval gates.
+    if native["lines"]:
+        if rotated := orientation_evidence(page):
+            candidates["rotated_native"] = rotated
+
     if route in {"weak_native", "garbled_native", "suspect_overlay", "arabic_comparison"} and (
         not candidates.get("poppler", {}).get("lines")
     ):
-        attempt("tesseract", lang)
+        gpu = attempt("paddle", lang) if engine.tools.get("paddle_gpu") else None
+        if (not gpu or not gpu.get("lines") or confidence(gpu) is None
+                or confidence(gpu) < profile["minimum_ocr_confidence"]
+                or route == "arabic_comparison" or lang in {"mixed", "und"}):
+            attempt("tesseract", lang)
         tess = candidates.get("tesseract", {})
         tess_arabic = script_counts(tess.get("source_text", ""))[0] >= profile["arabic_min_letters"]
         # Arabic native availability is deliberately insufficient. Compare a
         # second OCR engine only where the first comparison leaves uncertainty.
-        if (rtl or (lang == "mixed" and tess_arabic)) and engine.tools.get("paddle") and (
+        if (rtl or (lang == "mixed" and tess_arabic)) and engine.tools.get("paddle") and not engine.tools.get("paddle_gpu") and (
             not tess.get("lines") or confidence(tess) is None or confidence(tess) < profile["minimum_ocr_confidence"]
             or (rtl and relative_disagreement(tess["source_text"], native["source_text"]) > profile["arabic_line_disagreement"])
         ):
             attempt("paddle", lang)
-        if route != "arabic_comparison" and not tess.get("lines") and engine.tools.get("poppler") and "poppler" not in candidates:
+        if route != "arabic_comparison" and not tess.get("lines") and not (gpu or {}).get("lines") and engine.tools.get("poppler") and "poppler" not in candidates:
             attempt("poppler", lang)
+
+    if engine.tools.get("surya_gpu") and route in {"weak_native", "garbled_native", "suspect_overlay", "arabic_comparison"}:
+        gpu = candidates.get("paddle", {})
+        tess = candidates.get("tesseract", {})
+        reference = tess if tess.get("lines") else native
+        if (not gpu.get("lines") or confidence(gpu) is None
+                or confidence(gpu) < profile["minimum_ocr_confidence"]
+                or lang in {"mixed", "und"}
+                or (reference.get("lines") and relative_disagreement(
+                    gpu.get("source_text", ""), reference["source_text"]) > profile["arabic_line_disagreement"])):
+            attempt("surya", lang)
 
     if features["grid"] and route not in {"blank", "decorative", "low_detail", "suspect_overlay"}:
         attempt("native_tables", lang)
 
     regions = [] if route in {"blank", "decorative", "low_detail", "suspect_overlay"} else region_proposals(page, features, lines, profile)
     structure_lines = lines
-    if route == "weak_native" and not features["table_captions"] and candidates.get("tesseract"):
-        ocr_lines = engine_lines(candidates["tesseract"])
+    caption_source = next((candidates[n] for n in ("paddle", "tesseract", "surya")
+                           if candidates.get(n, {}).get("lines")), None)
+    if route == "weak_native" and not features["table_captions"] and caption_source:
+        ocr_lines = engine_lines(caption_source)
         ocr_table_captions = [line["bbox"] for line in ocr_lines if TABLE_CAPTION.match(line["text"])]
         if ocr_table_captions:
             features["table_captions"] = ocr_table_captions
@@ -160,6 +191,12 @@ def process_page(engine, context):
             scope_issue(issues, "complex_layout_engine_unavailable", severity="diagnostic", engine="docling")
 
     primary = select_candidate(candidates, route, features, profile)
+    # Use Surya as a last-resort pixel source; never override existing selected
+    # OCR merely on confidence. Other readings remain independent alternatives.
+    if (route in {"weak_native", "garbled_native", "suspect_overlay"}
+            and not any(candidates.get(n, {}).get("lines") for n in ("paddle", "tesseract"))
+            and candidates.get("surya", {}).get("lines")):
+        primary = "surya"
     picked = candidates.get(primary, native)
     selected_lines = lines if primary == "native" else engine_lines(picked)
     for line in selected_lines:
@@ -174,6 +211,29 @@ def process_page(engine, context):
     selected_lines, ambiguous = order_lines(selected_lines, cuts, rtl)
 
     tables = build_tables(candidates, features, structure_lines, page_id)
+    if engine.tools.get("surya_gpu"):
+        from .cell_evidence import compare_grid
+        from .layout import valid_box
+        # Keep the original structure and uncertainty barrier. Surya predicts
+        # geometry only; it cannot certify extent, header links or relationships.
+        for i, table in enumerate(tables, 1):
+            if i > profile["region_max_count"]:
+                scope_issue(table["diagnostics"], "surya_table_budget_exceeded", table["bbox"])
+                continue
+            region = table["search_bbox"] if table["extent_uncertain"] else table["bbox"]
+            if not valid_box(region):
+                continue
+            result = attempt("surya_tables", lang, box=region, key=f"surya_table_{i}")
+            if result:
+                grid = result["table_candidate"]
+                grid["model_identity"] = result["diagnostics"]["model_identity"]
+                # Geometry-based text assignments stay separate per engine;
+                # no text is invented by the table model.
+                for c in grid["cells"]:
+                    c["cell_key"] = str(c["cell_id"])
+                if grid["cells"]:
+                    grid["text_evidence"] = compare_grid(grid, candidates)
+                table["grid"]["candidates"].append(grid)
     figures = build_figures(candidates, features, lines, regions, page_id)
     for structure in tables + figures:
         structure["source_anchor"] = {"physical_page": record["physical_page"], "bbox": structure["bbox"],
@@ -201,6 +261,10 @@ def process_page(engine, context):
                                     for line in engine_lines(crop)]
         if not figure["labels"]:
             figure["labels"] = [{"text": line["text"], "bbox": line["bbox"], "candidate": primary} for line in covered]
+    if engine.tools.get("vlm_gpu"):
+        from .visual_routing import attach_visual_candidates
+        attach_visual_candidates(figures, tables, route, selected_lines, candidates,
+                                 issues, profile, attempt, lang)
     for table in tables:
         table["fragments"] = [{"physical_page": record["physical_page"], "bbox": table["bbox"]}]
 
@@ -208,7 +272,7 @@ def process_page(engine, context):
     if label_evidence:
         label_evidence["candidate"] = primary
     alternatives = {}
-    for name in ("native", "tesseract", "paddle", "poppler"):
+    for name in ("native", "tesseract", "paddle", "poppler", "surya"):
         if name == primary or name not in candidates:
             continue
         alternatives[name] = lines if name == "native" else engine_lines(candidates[name])
@@ -228,7 +292,7 @@ def process_page(engine, context):
         ar, latin = script_counts(exact)
         block["language"] = "ar" if ar > latin else context["language"]
         assess_block(block, alternatives=alternatives, arabic=rtl, ambiguous=ambiguous,
-                     page_ocr=primary in {"tesseract", "paddle"}, confidence=confidence(picked),
+                     page_ocr=primary in {"tesseract", "paddle", "surya"}, confidence=confidence(picked),
                      structures=structures, profile=profile)
         if label_evidence and comparable_geometry(bbox, label_evidence["bbox"]) >= .85 and exact.strip() == label:
             block.update(kind="printed_label", status="decorative")
@@ -257,6 +321,7 @@ def process_page(engine, context):
         ) else "extracted"
     if route in {"weak_native", "garbled_native", "suspect_overlay", "arabic_comparison"} and not (
         candidates.get("tesseract", {}).get("lines") or candidates.get("paddle", {}).get("lines")
+        or candidates.get("surya", {}).get("lines")
     ):
         scope_issue(issues, "expected_pixel_text_unavailable")
         if status == "extracted":

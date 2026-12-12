@@ -20,7 +20,12 @@ MODEL = "intfloat/multilingual-e5-small"
 REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 TOKENIZER_SHA = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
 PROFILE = ROOT / "ingestion/extraction/profile_hpc_v2.json"
-COLLECTIONS = {"pharmaceutical_formularies", "therapeutic_guidelines"}
+# Canonical inventory collections, not raw-directory names. Professor-provided
+# resources currently resolve to therapeutic_guidelines in the reviewed inventory.
+COLLECTIONS = {
+    "pharmaceutical_formularies", "therapeutic_guidelines",
+    "treatment_protocols", "clinical_protocols_ministry_directives",
+}
 MIB = 1024**2
 GIB = 1024**3
 

@@ -28,5 +28,9 @@
   "minimum_column_lines": 4,
   "docling_enabled": true,
   "paddle_enabled": true,
+  "gpu_ocr_required": false,
+  "surya_required": false,
+  "vlm_required": false,
+  "vlm_max_regions": 2,
   "poppler_enabled": true
 }
