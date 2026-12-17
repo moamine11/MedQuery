@@ -1,0 +1,10 @@
+__pycache__/
+.ipynb_checkpoints/
+*.jsonl
+*.safetensors
+*.bin
+*.log
+review/
+runs/
+grading/
+checkpoint/
