@@ -1,6 +1,6 @@
 # Task 4 candidate verification
 
-Checked 17 December 2026 against the publishers’ Hugging Face repositories. These are the three prescribed candidates. Selection remains open pending blinded evaluation.
+Checked 17 December 2026 against the publishers’ Hugging Face repositories. These are the three prescribed candidates. This pre-evaluation record predates the [final selection](FINAL_MODEL_SELECTION.md) of Qwen3.5-9B as the provisional choice and Gemma 4 12B as the strongest alternative.
 
 | Official model card at pinned revision | License on card | Transformers BF16 files | Bytes | GiB |
 |---|---|---:|---:|---:|
