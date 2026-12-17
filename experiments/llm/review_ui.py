@@ -36,9 +36,12 @@ def open_review(mode='draft'):
     sources = None if grade else read(ROOT/'sources.json')
     ident,approval = ('code','approved') if grade else ('id','verified')
     queue = ROOT/'assistance'/mode/'packet.json'
+    originals_path = queue.parent/'originals.json'
+    if not grade and (ROOT/'assistance/final/packet.json').exists():
+        queue = ROOT/'assistance/final/packet.json'
     suggestions = read(queue) if queue.exists() else {}
     if suggestions:
-        originals = read(queue.parent/'originals.json')
+        originals = read(originals_path)
         original = {item[ident]:item for item in originals}
         suggestions = {row[ident]:suggestions[row[ident]] for row in rows
                        if row[ident] in original and row['evidence']==original[row[ident]]['evidence']
@@ -56,8 +59,8 @@ def open_review(mode='draft'):
 
     def flagged(i):
         r = rows[i]
-        if not r.get(approval) and suggestions.get(r[ident],{}).get('flags'):
-            return True
+        if not r.get(approval) and r[ident] in suggestions:
+            return bool(suggestions[r[ident]]['flags'] or r.get('flagged'))
         if r.get('flagged'):
             return True
         if grade:
@@ -95,6 +98,8 @@ def open_review(mode='draft'):
         if ai:
             summary = 'human-reviewed' if r.get(approval) else ai['status']
             area('Review queue',f"P{ai['priority']} · {summary} · "+('sample · ' if ai['sample'] else '')+', '.join(ai['flags']),2,True)
+            if ai.get('previous_flags'):
+                area('Previous checks',', '.join(ai['previous_flags'])+' — record your resolution below.',2,True)
             if not grade:
                 area('AI concern',str(ai['concern']),2,True)
             widgets['resolution'] = area('Human resolution',r.get('resolution',''),2)
@@ -144,7 +149,8 @@ def open_review(mode='draft'):
                 if approve:
                     require(not any(j!=index and other['question'].strip().casefold()==values['question'].strip().casefold()
                                     for j,other in enumerate(rows)),'duplicate question')
-            if approve and suggestions.get(r[ident],{}).get('flags') and not values['resolution'].strip():
+            suggestion = suggestions.get(r[ident],{})
+            if approve and (suggestion.get('flags') or suggestion.get('previous_flags')) and not values['resolution'].strip():
                 notice.value = 'Explain how the flags were resolved before approval.'
                 return
             result = update(r,values,approve,sources)
