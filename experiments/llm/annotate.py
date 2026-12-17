@@ -1,7 +1,7 @@
 """Private local annotation status and explicit evidence replacement by R1 chunk ID."""
 import sys
 from collections import Counter
-from benchmark import records, plan
+from benchmark import records, plan, accepted
 from common import ROOT, cli, read, save, require
 
 
@@ -9,7 +9,7 @@ def audit():
     cases = [read(p) for p in sorted((ROOT/'review').glob('*.json'))]
     counts = Counter(r['question'].strip().casefold() for r in cases)
     checks = {
-        'verification':lambda r:r['verified'] is not True or not r['reviewer'].strip(),
+        'verification':lambda r:not accepted(r),
         'jurisdiction':lambda r:not r['jurisdiction'].strip(),
         'section':lambda r:not r['evidence']['section'] and not r.get('section_note','').strip(),
         'duplicate question':lambda r:counts[r['question'].strip().casefold()]>1,

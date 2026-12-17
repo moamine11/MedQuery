@@ -1,4 +1,5 @@
 """Draft locally from R1, then verify explicit human annotations before freezing."""
+import hashlib
 import json
 import re
 import sys
@@ -115,6 +116,33 @@ def validate(rows, sources):
         validate_case(r,sources)
 
 
+def review_digest(r):
+    payload = {k:v for k,v in r.items() if k!='review_digest'}
+    return hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+
+
+def accepted(r):
+    if r.get('flagged') or r.get('material_uncertainty'):
+        return False
+    status = r.get('review_status')
+    if status=='AI-reviewed':
+        return (r.get('verified') is False and not r.get('reviewer') and
+                r.get('material_uncertainty') is False and not r.get('adjudication_required') and
+                all(nonempty(r.get(k)) for k in ('ai_reviewer','review_method','resolution')) and
+                r['review_method']=='direct semantic review' and
+                r.get('review_digest')==review_digest(r))
+    return (status in (None,'human-reviewed') and r.get('verified') is True and
+            nonempty(r.get('reviewer')) and
+            (not r.get('adjudication_required') or nonempty(r.get('resolution'))))
+
+
+def supported(locator,segments):
+    if not isinstance(locator,str) or not re.fullmatch(r'[1-9]\d*(?:-[1-9]\d*)?',locator):
+        return False
+    ends = locator.split('-')
+    return ends[0] in segments and ends[-1] in segments and int(ends[0])<=int(ends[-1])
+
+
 def validate_case(r,sources):
     s = next(slot for slot in plan() if slot['id']==r['id'])
     require(not r.get('flagged'),'flagged')
@@ -128,7 +156,7 @@ def validate_case(r,sources):
     require(e==sources[r['id']] and e['language']==s['source_language'] and e['pages'] and e['asset'] and e['chunk'] and e['text'],'source')
     require(all(nonempty(e[k]) for k in ('text','asset','chunk')) and
             isinstance(e['pages'],list) and all(type(page) is int and page>0 for page in e['pages']),'locators')
-    require(r['verified'] is True and all(nonempty(r[k]) for k in ['question','jurisdiction','reviewer']),'review')
+    require(accepted(r) and all(nonempty(r[k]) for k in ['question','jurisdiction']),'review')
     require(not r.get('needs_topic_check') and (e['section'] or nonempty(r.get('section_note'))),'topic/section')
     for field in ['reference_facts','numbers']:
         require(isinstance(r[field],list) and all(map(nonempty,r[field])),field)
@@ -136,7 +164,7 @@ def validate_case(r,sources):
     segments = lines(e['text'])
     support = r.get('support_lines',[])
     require(isinstance(support,list) and len(support)==len(r['reference_facts'])
-            and all(k in segments for k in support),'one valid E1 line per fact')
+            and all(supported(k,segments) for k in support),'one valid E1 line per fact')
     if s['answerable']:
         require(len(r['reference_facts']) >= (2 if s['category']=='synthesis' else 1) and r['expected_citations']==['E1'],'references')
         require(s['category']!='numeric' or r['numbers'],'numbers')

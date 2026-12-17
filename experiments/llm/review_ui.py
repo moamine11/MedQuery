@@ -4,7 +4,7 @@ import os
 import time
 from assist import lines
 from common import HERE, ROOT, read, save, require
-from benchmark import validate_case
+from benchmark import validate_case, accepted
 from evaluate import judgments
 
 
@@ -16,6 +16,9 @@ def update(row, edits, approve, sources=None):
                 'reference_facts','support_lines','numbers','missing_reason','needs_topic_check'})
     require(set(edits)<=fields,'read-only field')
     result = {**row,**edits,('approved' if grade else 'verified'):approve}
+    if not grade and 'review_status' in row:
+        result.pop('review_digest',None)
+        result['review_status'] = 'human-reviewed' if approve else 'pending'
     if approve:
         if grade:
             judgments({row['code']:('case','blind')},[result])
@@ -40,6 +43,10 @@ def open_review(mode='draft'):
     if not grade and (ROOT/'assistance/final/packet.json').exists():
         queue = ROOT/'assistance/final/packet.json'
     suggestions = read(queue) if queue.exists() else {}
+    if not grade and any('review_status' in r for r in rows):
+        suggestions = {}
+    def done(row):
+        return row.get(approval) if grade else accepted(row)
     if suggestions:
         originals = read(originals_path)
         original = {item[ident]:item for item in originals}
@@ -59,7 +66,7 @@ def open_review(mode='draft'):
 
     def flagged(i):
         r = rows[i]
-        if not r.get(approval) and r[ident] in suggestions:
+        if not done(r) and r[ident] in suggestions:
             return bool(suggestions[r[ident]]['flags'] or r.get('flagged'))
         if r.get('flagged'):
             return True
@@ -81,9 +88,9 @@ def open_review(mode='draft'):
         if not grade:
             context += [r['category'],r['source_language'],'answerable' if r['answerable'] else 'insufficient']
         header.value = (f"{index+1}/{len(rows)} · {' · '.join(context)} · "
-                        f"{sum(bool(v.get(approval)) for v in rows)} approved · "
+                        f"{sum(bool(done(v)) for v in rows)} accepted · "
                         f"{sum(flagged(i) for i in range(len(rows)))} flagged" +
-                        (' · FLAG' if flagged(index) else '') + (' · Approved' if r.get(approval) else ''))
+                        (' · FLAG' if flagged(index) else '') + (' · '+r.get('review_status','human-reviewed') if done(r) else ''))
         e = r['evidence']
         locator = {k:e.get(k) for k in ('title','publisher','asset','chunk','pages','section')}
         controls = []
@@ -96,7 +103,7 @@ def open_review(mode='draft'):
         area('E1','\n'.join(f'{k}. {v}' for k,v in lines(e['text']).items()),9,True)
         ai = suggestions.get(r[ident])
         if ai:
-            summary = 'human-reviewed' if r.get(approval) else ai['status']
+            summary = 'human-reviewed' if done(r) else ai['status']
             area('Review queue',f"P{ai['priority']} · {summary} · "+('sample · ' if ai['sample'] else '')+', '.join(ai['flags']),2,True)
             if ai.get('previous_flags'):
                 area('Previous checks',', '.join(ai['previous_flags'])+' — record your resolution below.',2,True)
@@ -198,9 +205,9 @@ def open_review(mode='draft'):
     actions = w.Box([button('Previous',lambda:move(-1,lambda i:True)),
                      button('Next',lambda:move(1,lambda i:True)),
                      button('Next flagged',lambda:move(1,flagged)),
-                     button('Next priority',lambda:move(1,lambda i:not rows[i].get(approval) and
+                     button('Next priority',lambda:move(1,lambda i:not done(rows[i]) and
                             suggestions.get(rows[i][ident],{}).get('priority',4)<4)),
-                     button('Next pending',lambda:move(1,lambda i:not rows[i].get(approval))),
+                     button('Next pending',lambda:move(1,lambda i:not done(rows[i]))),
                      button('Load AI draft',load_ai),button('Save draft',lambda:persist(False)),
                      button('Approve',lambda:persist(True))],layout=w.Layout(flex_flow='row wrap'))
     render()

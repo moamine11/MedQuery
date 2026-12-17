@@ -46,6 +46,22 @@ class Synthetic(unittest.TestCase):
             self.assertEqual(counts,{('test',True):15,('test',False):5,('pilot',True):1,('pilot',False):1})
             self.assertTrue(any(s['source_language']!=lang and s['language']==lang for s in self.rows))
 
+    def test_ai_acceptance(self):
+        r = dict(self.rows[0],review_status='AI-reviewed',verified=False,reviewer='',
+                 ai_reviewer='synthetic',review_method='direct semantic review',
+                 resolution='synthetic reason',material_uncertainty=False)
+        r['review_digest'] = b.review_digest(r)
+        b.validate_case(r,self.sources)
+        self.assertFalse(b.accepted(dict(r,question='changed')))
+        for fields in [dict(verified=True),dict(material_uncertainty=True),
+                       dict(adjudication_required=True),dict(review_method='programmatic')]:
+            changed = dict(r,**fields)
+            changed['review_digest'] = b.review_digest(changed)
+            self.assertFalse(b.accepted(changed))
+        self.assertTrue(b.supported('1-2',{'1':'a','2':'b'}))
+        self.assertFalse(b.supported('2-1',{'1':'a','2':'b'}))
+        self.assertFalse(b.supported('1-3',{'1':'a','2':'b'}))
+
     def test_fail_closed(self):
         for i,key,v in [(0,'verified',False),(0,'jurisdiction',''),(0,'expected_citations',[]),
                         (0,'question',self.rows[1]['question']),(1,'reference_facts',['a']),
