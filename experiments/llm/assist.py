@@ -59,15 +59,17 @@ def inputs(mode):
 def generate(mode):
     import torch
     import transformers as tf
-    require(mode in ('draft','pilot','test'),'mode')
+    require(mode in ('draft','pilot','test','repair'),'mode')
     require(not (ROOT/'checkpoint').exists() or not any((ROOT/'checkpoint').iterdir()),'candidate staged')
     for name,f in SPEC['files'].items():
         require(digest(PATH/name)==f['sha256'],'model hash')
     d = BASE/mode
+    if mode=='repair':
+        from repair_prompts import targets, revision
     if not (d/'originals.json').exists():
-        save(d/'originals.json',inputs(mode))
+        save(d/'originals.json',targets() if mode=='repair' else inputs(mode))
     rows = read(d/'originals.json')
-    prompt_map = {r.get('id') or r['code']:messages(r) for r in rows}
+    prompt_map = {r.get('id') or r['code']:(revision(r) if mode=='repair' else messages(r)) for r in rows}
     if not (d/'prompts.json').exists():
         save(d/'prompts.json',prompt_map)
     require(read(d/'prompts.json')==prompt_map,'changed prompt')
