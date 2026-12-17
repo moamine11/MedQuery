@@ -1,6 +1,8 @@
 """Private local Jupyter editor. No output files in the checkout."""
 import json
 import os
+import time
+from assist import lines
 from common import HERE, ROOT, read, save, require
 from benchmark import validate_case
 from evaluate import judgments
@@ -8,10 +10,10 @@ from evaluate import judgments
 
 def update(row, edits, approve, sources=None):
     grade = 'code' in row
-    fields = {'reviewer','flagged'}
+    fields = {'reviewer','flagged','resolution'}
     fields |= ({'critical','notes','scores'} if grade else
                {'question','jurisdiction','scope_required','visible_scope','section_note',
-                'reference_facts','numbers','missing_reason','needs_topic_check'})
+                'reference_facts','support_lines','numbers','missing_reason','needs_topic_check'})
     require(set(edits)<=fields,'read-only field')
     result = {**row,**edits,('approved' if grade else 'verified'):approve}
     if approve:
@@ -33,6 +35,18 @@ def open_review(mode='draft'):
     require(len(rows)==({'test':180,'pilot':18,'draft':66}[mode]),'packet incomplete')
     sources = None if grade else read(ROOT/'sources.json')
     ident,approval = ('code','approved') if grade else ('id','verified')
+    queue = ROOT/'assistance'/mode/'packet.json'
+    suggestions = read(queue) if queue.exists() else {}
+    if suggestions:
+        originals = read(queue.parent/'originals.json')
+        original = {item[ident]:item for item in originals}
+        suggestions = {row[ident]:suggestions[row[ident]] for row in rows
+                       if row[ident] in original and row['evidence']==original[row[ident]]['evidence']
+                       and (not grade or row['response']==original[row[ident]]['response'])}
+        if not grade:
+            rank = {key:i for i,key in enumerate(read(queue))}
+            pairs = sorted(zip(rows,paths),key=lambda pair:rank.get(pair[0][ident],-1))
+            rows,paths = map(list,zip(*pairs))
     header,notice = w.Label(),w.Label()
     panel = w.VBox()
     index = 0
@@ -42,6 +56,8 @@ def open_review(mode='draft'):
 
     def flagged(i):
         r = rows[i]
+        if not r.get(approval) and suggestions.get(r[ident],{}).get('flags'):
+            return True
         if r.get('flagged'):
             return True
         if grade:
@@ -74,7 +90,14 @@ def open_review(mode='draft'):
             controls.append(box)
             return box
         area('Source',json.dumps(locator,ensure_ascii=False),3,True)
-        area('E1',e['text'],9,True)
+        area('E1','\n'.join(f'{k}. {v}' for k,v in lines(e['text']).items()),9,True)
+        ai = suggestions.get(r[ident])
+        if ai:
+            summary = 'human-reviewed' if r.get(approval) else ai['status']
+            area('Review queue',f"P{ai['priority']} · {summary} · "+('sample · ' if ai['sample'] else '')+', '.join(ai['flags']),2,True)
+            if not grade:
+                area('AI concern',str(ai['concern']),2,True)
+            widgets['resolution'] = area('Human resolution',r.get('resolution',''),2)
         if grade:
             for k in ('question','jurisdiction','reference_facts','numbers','expected_citations',
                       'missing_reason','response'):
@@ -91,7 +114,7 @@ def open_review(mode='draft'):
             widgets['notes'] = area('Notes',r['notes'],2)
         else:
             area('Expected citations',', '.join(r['expected_citations']) or 'ABSTAIN',1,True)
-            for k in ('question','jurisdiction','section_note','visible_scope','reference_facts','numbers','missing_reason'):
+            for k in ('question','jurisdiction','section_note','visible_scope','reference_facts','support_lines','numbers','missing_reason'):
                 value = r.get(k,'')
                 widgets[k] = area(k,'\n'.join(value) if isinstance(value,list) else value,
                                   4 if k=='reference_facts' else 2)
@@ -116,16 +139,21 @@ def open_review(mode='draft'):
                 values['scores'] = {k:values.pop(k) for k in r['scores']}
             else:
                 require(not (ROOT/'frozen.json').exists(),'frozen')
-                for k in ('reference_facts','numbers'):
+                for k in ('reference_facts','support_lines','numbers'):
                     values[k] = [v.strip() for v in values[k].splitlines() if v.strip()]
                 if approve:
                     require(not any(j!=index and other['question'].strip().casefold()==values['question'].strip().casefold()
                                     for j,other in enumerate(rows)),'duplicate question')
+            if approve and suggestions.get(r[ident],{}).get('flags') and not values['resolution'].strip():
+                notice.value = 'Explain how the flags were resolved before approval.'
+                return
             result = update(r,values,approve,sources)
             target = packet if grade else paths[index]
             require(read(target)==(rows if grade else r),'stale')
             updated = rows.copy()
             updated[index] = result
+            history = ROOT/'assistance'/mode/'history'/r[ident]
+            save(history/(str(time.time_ns())+'.json'),dict(before=r,after=result))
             save(target,updated if grade else result,replace=True)
             rows[index] = result
         except (ValueError,OSError,KeyError,TypeError):
@@ -133,6 +161,18 @@ def open_review(mode='draft'):
             return
         render()
         notice.value = 'Approved' if approve else 'Draft saved · approval cleared'
+
+    def load_ai():
+        ai = suggestions.get(rows[index][ident],{})
+        fields = ai.get('proposal',{}).copy()
+        if not fields:
+            notice.value = 'No usable suggestion. Review manually.'
+            return
+        if grade:
+            fields.update(fields.pop('scores'))
+        for key,value in fields.items():
+            widgets[key].value = '\n'.join(value) if isinstance(value,list) else value
+        notice.value = 'AI suggestion loaded into form only. Check every field and supporting line.'
 
     def move(step,condition):
         nonlocal index
@@ -152,8 +192,10 @@ def open_review(mode='draft'):
     actions = w.Box([button('Previous',lambda:move(-1,lambda i:True)),
                      button('Next',lambda:move(1,lambda i:True)),
                      button('Next flagged',lambda:move(1,flagged)),
+                     button('Next priority',lambda:move(1,lambda i:not rows[i].get(approval) and
+                            suggestions.get(rows[i][ident],{}).get('priority',4)<4)),
                      button('Next pending',lambda:move(1,lambda i:not rows[i].get(approval))),
-                     button('Save draft',lambda:persist(False)),
+                     button('Load AI draft',load_ai),button('Save draft',lambda:persist(False)),
                      button('Approve',lambda:persist(True))],layout=w.Layout(flex_flow='row wrap'))
     render()
     return w.VBox([header,panel,actions,notice])

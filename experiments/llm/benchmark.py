@@ -132,6 +132,11 @@ def validate_case(r,sources):
     require(not r.get('needs_topic_check') and (e['section'] or nonempty(r.get('section_note'))),'topic/section')
     for field in ['reference_facts','numbers']:
         require(isinstance(r[field],list) and all(map(nonempty,r[field])),field)
+    from assist import lines
+    segments = lines(e['text'])
+    support = r.get('support_lines',[])
+    require(isinstance(support,list) and len(support)==len(r['reference_facts'])
+            and all(k in segments for k in support),'one valid E1 line per fact')
     if s['answerable']:
         require(len(r['reference_facts']) >= (2 if s['category']=='synthesis' else 1) and r['expected_citations']==['E1'],'references')
         require(s['category']!='numeric' or r['numbers'],'numbers')
@@ -143,6 +148,11 @@ def freeze():
     rows = [read(p) for p in sorted((ROOT/'review').glob('*.json'))]
     sources = read(ROOT/'sources.json')
     validate(rows,sources)
+    queue = ROOT/'assistance/draft/packet.json'
+    if queue.exists():
+        flags = read(queue)
+        require(all(not flags[r['id']]['flags'] or nonempty(r.get('resolution')) for r in rows),
+                'explain flagged decisions')
     ids = {e['chunk'] for e in sources.values()}
     originals = {e['chunk']:e for e in records() if e['chunk'] in ids}
     require(all(originals[e['chunk']]==e for e in sources.values()),'R1 mismatch')

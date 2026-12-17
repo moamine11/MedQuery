@@ -1,5 +1,8 @@
 """Synthetic fixtures only. No R1 access, model downloads or GPU required."""
 import tempfile
+import json
+import triage
+import assist
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -21,7 +24,7 @@ def fixtures():
                  language=s['source_language'])
         ok = s['answerable']
         rows.append(dict(**s,evidence=e,question='Test? '+s['id'],visible_scope='Test',jurisdiction='Test',scope_required=s['category']=='jurisdiction',
-                         reference_facts=['TEST','42'] if ok else [],reviewer='synthetic',
+                         reference_facts=['TEST','42'] if ok else [],support_lines=['1','1'] if ok else [],reviewer='synthetic',
                          expected_citations=['E1'] if ok else [],verified=True,
                          numbers=['42 mg'] if s['category']=='numeric' else [],
                          missing_reason='' if ok else 'missing'))
@@ -143,6 +146,18 @@ class Synthetic(unittest.TestCase):
                         ev.main()
                 d = self.p/'grading'/split
                 packet = read(d/'blind.json')
+                base = self.p/'assistance'/split
+                save(base/'originals.json',packet)
+                save(base/'manifest.json',dict(run_id='a',input_sha256=digest(base/'originals.json')))
+                for item in packet:
+                    grade = dict(scores=dict.fromkeys(ev.RUBRIC,1),critical=False,uncertain=False,notes='OK')
+                    save(base/'raw'/(item['code']+'.json'),dict(run_id='a',complete=True,text=json.dumps(grade)))
+                with patch.object(triage,'BASE',base.parent):
+                    triage.build(split)
+                with patch('sys.argv',['evaluate.py','ai',split]):
+                    ev.main()
+                self.assertIn('AI correctness',(d/'ai.md').read_text())
+                self.assertNotIn('SYNTHETIC_PRIVATE',(d/'ai.md').read_text())
                 for item in packet:
                     item.update(critical=False,reviewer='synthetic',scores=dict.fromkeys(ev.RUBRIC,1))
                 save(d/'blind.json',packet,replace=True)
@@ -195,6 +210,38 @@ class Synthetic(unittest.TestCase):
         self.assertTrue(ev.judgments(keys,[ui.update(draft,{},True)]))
         with self.assertRaises(ValueError):
             ui.update(draft,{'flagged':True},True)
+
+    def test_fact_provenance_and_ai_flags(self):
+        r = self.rows[3]
+        r['evidence']['text'] = 'Test 42 mg. Another sentence.'
+        candidate = dict(question='Quelle quantité est indiquée ?',facts=[dict(fact='42 mg',line=1)],
+                         answerable=True,scope='',numbers=['42 mg'],missing_reason='',concern='')
+        def check():
+            return triage.assess(r,dict(complete=True,text=json.dumps(candidate)))
+        clean = check()
+        self.assertEqual(clean['support'],['Test 42 mg.'])
+        self.assertFalse(clean['flags'])
+        self.assertNotIn('verified',clean['proposal'])
+        candidate['facts'][0]['line'] = 2
+        self.assertIn('unsupported number',check()['flags'])
+        candidate['facts'][0]['line'] = 3
+        self.assertIn('support',check()['flags'])
+        with self.assertRaises(ValueError):
+            b.validate_case(dict(r,support_lines=[]),self.sources)
+        with self.assertRaises(ValueError):
+            b.validate_case(dict(r,support_lines=['3','1']),self.sources)
+
+    def test_ai_grading_boundary(self):
+        keys,packet = ev.blind([(self.rows[0],'gemma',{'output':'test'})])
+        r = packet[0]
+        r['reviewer'] = 'secret'
+        text = json.dumps(assist.messages(r))
+        self.assertFalse(any(t in text for t in ['secret','gemma','B001']))
+        a = dict(scores=dict.fromkeys(ev.RUBRIC,2),critical=True,uncertain=False,notes='test')
+        result = triage.assess(r,dict(complete=True,text=json.dumps(a)))
+        self.assertTrue(result['flags'])
+        self.assertNotIn('approved',result['proposal'])
+        self.assertIn('invalid response',triage.assess(r,dict(complete=True,text='bad'))['flags'])
 
     def test_pilot_gate(self):
         with patch.object(run,'ROOT',self.p):

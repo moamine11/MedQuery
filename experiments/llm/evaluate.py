@@ -79,7 +79,7 @@ def fmt(xs):
     return f'{mean(vals):.3f} ({len(vals)})' if vals else '—'
 
 
-def report(items,human,manifests):
+def report(items,ratings,manifests,judge='human'):
     lines = ['# Task 4 comparison','',f"Benchmark `{manifests[0]['seal']}` · Git `{manifests[0]['git']}`",'']
     lines.extend(f"- {m['run_id']} · {m['model']['id']} @ {m['model']['revision']}" for m in manifests)
     lines += ['', 'Means show sample counts in parentheses. Resource summaries use completed answers only.']
@@ -99,11 +99,11 @@ def report(items,human,manifests):
             col['median seconds'] = f'{median(times):.3f}' if ok else '—'
             col['p95 seconds'] = f'{times[math.ceil(.95*len(times))-1]:.3f}' if ok else '—'
             col['peak allocated GiB'] = f"{max(v['peak_bytes'] for v in ok)/2**30:.2f}" if ok else '—'
-            if human:
-                grades = [human[c['id'],key] for c,v in pairs]
+            if ratings:
+                grades = [ratings[c['id'],key] for c,v in pairs]
                 for a in RUBRIC:
-                    col['human '+a] = fmt([g[a] for g in grades])
-                col['critical count'] = sum(g['critical'] for g in grades)
+                    col[judge+' '+a] = fmt([g[a] for g in grades])
+                col[judge+' critical count'] = sum(g['critical'] for g in grades)
             columns.append(col)
         lines.extend('| '+a+' | '+' | '.join(str(c[a]) for c in columns)+' |' for a in columns[0])
     return '\n'.join(lines)+'\n'
@@ -121,8 +121,30 @@ def main():
         save(d/'private-key.json',keys)
         save(d/'blind.json',packet)
     else:
-        require(action in ('auto','graded'),'action')
-        human = None
+        require(action in ('auto','graded','ai'),'action')
+        ratings = None
+        if action=='ai':
+            from common import digest
+            base = ROOT/'assistance'/split
+            checks = read(base/'checks.json')
+            require(digest(base/'packet.json')==checks['packet_sha256'],'changed AI packet')
+            require(digest(base/'originals.json')==read(base/'manifest.json')['input_sha256'],'changed inputs')
+            packet = read(base/'packet.json')
+            keys = read(d/'private-key.json')
+            originals = {(r['id'],k):(r,v) for r,k,v in items}
+            ratings = {}
+            for original in read(base/'originals.json'):
+                code = original['code']
+                pair = tuple(keys[code])
+                r,v = originals[pair]
+                require(original['response']==v.get('output','') and all(original[field]==r[field]
+                        for field in ('question','language','evidence','numbers','expected_citations',
+                                      'reference_facts','missing_reason')),'blind mapping')
+                a = packet[code]
+                proposal = a['proposal'] if a['ai_reviewed'] else {}
+                ratings[pair] = dict(**proposal.get('scores',dict.fromkeys(RUBRIC)),
+                                   critical=proposal.get('critical',False))
+            require(len(ratings)==len(items),'coverage')
         if action=='graded':
             keys,packet = read(d/'private-key.json'),read(d/'blind.json')
             originals = {(r['id'],k):(r,v) for r,k,v in items}
@@ -132,9 +154,15 @@ def main():
                         p['evidence']==r['evidence'] and p['numbers']==r['numbers'] and
                         p['expected_citations']==r['expected_citations'] and
                         p['reference_facts']==r['reference_facts'],'edited packet')
-            human = judgments(keys,packet)
+            ratings = judgments(keys,packet)
         d.mkdir(parents=True,exist_ok=True)
-        (d/(action+'.md')).write_text(report(items,human,manifests),encoding='utf8')
+        markdown = report(items,ratings,manifests,'AI' if action=='ai' else 'human')
+        if action=='ai':
+            count = sum(a['ai_reviewed'] for a in packet.values())
+            markdown = (f'Provisional AI rubric, {count}/{len(items)} parsed. Missing judgments are excluded. '
+                        'Critical counts include detected flags only. Human adjudication pending.\n\n'
+                        +markdown)
+        (d/(action+'.md')).write_text(markdown,encoding='utf8')
 
 
 if __name__=='__main__':
