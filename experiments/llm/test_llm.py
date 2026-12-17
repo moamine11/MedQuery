@@ -10,6 +10,7 @@ import evaluate as ev
 import run
 import runtime
 import stage
+import review_ui as ui
 from common import MODELS, read, save, digest
 
 
@@ -19,7 +20,7 @@ def fixtures():
         e = dict(chunk=s['id'],text='TEST '+s['id'],asset='abc',section='test',pages=[1],
                  language=s['source_language'])
         ok = s['answerable']
-        rows.append(dict(**s,evidence=e,question='Test? '+s['id'],jurisdiction='unknown',
+        rows.append(dict(**s,evidence=e,question='Test? '+s['id'],visible_scope='Test',jurisdiction='Test',scope_required=s['category']=='jurisdiction',
                          reference_facts=['TEST','42'] if ok else [],reviewer='synthetic',
                          expected_citations=['E1'] if ok else [],verified=True,
                          numbers=['42 mg'] if s['category']=='numeric' else [],
@@ -135,7 +136,8 @@ class Synthetic(unittest.TestCase):
                                      lambda c:dict(status='ok',output='SYNTHETIC_PRIVATE',seconds=1,
                                                    input_tokens=5,output_tokens=2,ttft=.1,tokens_s=2,peak_bytes=10))
                 if split=='pilot':
-                    run.accept_pilot(self.rows,'fake')
+                    for key in MODELS:
+                        run.accept_pilot(self.rows,'fake',key)
                 for action in ('auto','export'):
                     with patch('sys.argv',['evaluate.py',action,split]):
                         ev.main()
@@ -148,10 +150,56 @@ class Synthetic(unittest.TestCase):
                     ev.main()
                 self.assertNotIn('SYNTHETIC_PRIVATE',(d/'graded.md').read_text())
 
+    def test_independent_pilot(self):
+        key = 'qwen'
+        meta = dict(run_id='pilot',seal='s',git='commit',model=MODELS[key],split='pilot',
+                    settings=runtime.SETTINGS,environment='locked')
+        full = dict(meta,run_id='full',split='test')
+        with patch.object(run,'ROOT',self.p):
+            d = run.directory(key,'pilot')
+            pilot = [r for r in self.rows if r['split']=='pilot']
+            run.checkpointed(d,meta,pilot,lambda r:dict(status='ok'))
+            with self.assertRaises(FileNotFoundError):
+                run.check_gate(self.rows,'s',key,full)
+            run.accept_pilot(self.rows,'s',key)
+            run.check_gate(self.rows,'s',key,full)
+            with self.assertRaises(FileNotFoundError):
+                run.check_gate(self.rows,'s','gemma',full)
+            with self.assertRaises(ValueError):
+                run.check_gate(self.rows,'s',key,dict(full,git='changed'))
+            path = d/(pilot[0]['id']+'.json')
+            save(path,dict(read(path),output='changed'),replace=True)
+            with self.assertRaises(ValueError):
+                run.check_gate(self.rows,'s',key,full)
+
+    def test_review_scope_and_flags(self):
+        r = self.rows[5]
+        self.assertEqual(r['category'],'jurisdiction')
+        for edit in ({'visible_scope':''},{'question':'Where?'},{'flagged':True},
+                     {'scope_required':False},{'jurisdiction':'other'}):
+            with self.assertRaises(ValueError):
+                ui.update(r,edit,True,self.sources)
+        draft = ui.update(r,{'flagged':True},False,self.sources)
+        self.assertFalse(draft['verified'])
+        final = ui.update(draft,{'flagged':False},True,self.sources)
+        self.assertIn(final['visible_scope'],runtime.prompt(final))
+        with self.assertRaises(ValueError):
+            ui.update(r,{'evidence':{}},True,self.sources)
+
+    def test_blind_approval(self):
+        keys,packet = ev.blind([(self.rows[0],'gemma',{'output':'sample'})])
+        edits = dict(scores=dict.fromkeys(ev.RUBRIC,2),critical=False,reviewer='anon')
+        draft = ui.update(packet[0],edits,False)
+        with self.assertRaises(ValueError):
+            ev.judgments(keys,[draft])
+        self.assertTrue(ev.judgments(keys,[ui.update(draft,{},True)]))
+        with self.assertRaises(ValueError):
+            ui.update(draft,{'flagged':True},True)
+
     def test_pilot_gate(self):
         with patch.object(run,'ROOT',self.p):
             with self.assertRaises(FileNotFoundError):
-                run.accept_pilot(self.rows,'fake')
+                run.accept_pilot(self.rows,'fake','qwen')
 
 
 if __name__=='__main__':

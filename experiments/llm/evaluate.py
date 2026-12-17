@@ -62,6 +62,7 @@ def judgments(keys,packet):
     require(len(packet)==len(keys) and {p['code'] for p in packet}==set(keys),'coverage')
     out = {}
     for p in packet:
+        require(not p.get('flagged') and p.get('approved',True) is True,'pending grade')
         scores = p['scores']
         require(set(scores)==set(RUBRIC) and nonempty(p['reviewer']) and type(p['critical']) is bool,'review')
         require(not p['critical'] or nonempty(p['notes']),'critical rationale')

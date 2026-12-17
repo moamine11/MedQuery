@@ -112,21 +112,31 @@ def validate(rows, sources):
     require(len({r['evidence']['chunk'] for r in rows})==66,'overlap')
     require(len({r['evidence']['text'] for r in rows})==66,'duplicate evidence')
     for r in rows:
-        s = expected[r['id']]
-        require(all(r[k]==v and type(r[k]) is type(v) for k,v in s.items()),'design')
-        e = r['evidence']
-        require(e==sources[r['id']] and e['language']==s['source_language'] and e['pages'] and e['asset'] and e['chunk'] and e['text'],'source')
-        require(all(nonempty(e[k]) for k in ('text','asset','chunk')) and
-                isinstance(e['pages'],list) and all(type(page) is int and page>0 for page in e['pages']),'locators')
-        require(r['verified'] is True and all(nonempty(r[k]) for k in ['question','jurisdiction','reviewer']),'review')
-        require(not r.get('needs_topic_check') and (e['section'] or nonempty(r.get('section_note'))),'topic/section')
-        for field in ['reference_facts','numbers']:
-            require(isinstance(r[field],list) and all(map(nonempty,r[field])),field)
-        if s['answerable']:
-            require(len(r['reference_facts']) >= (2 if s['category']=='synthesis' else 1) and r['expected_citations']==['E1'],'references')
-            require(s['category']!='numeric' or r['numbers'],'numbers')
-        else:
-            require(nonempty(r['missing_reason']) and not any(r[k] for k in ['expected_citations','reference_facts','numbers']),'absence')
+        validate_case(r,sources)
+
+
+def validate_case(r,sources):
+    s = next(slot for slot in plan() if slot['id']==r['id'])
+    require(not r.get('flagged'),'flagged')
+    require(type(r.get('scope_required')) is bool,'confirm scope dependence')
+    require(s['category']!='jurisdiction' or r['scope_required'],'jurisdiction case')
+    if r['scope_required']:
+        scope = r.get('visible_scope','').strip().casefold()
+        require(len(scope)>=2 and scope in r['jurisdiction'].casefold() and scope in r['question'].casefold(),'include scope in question')
+    require(all(r[k]==v and type(r[k]) is type(v) for k,v in s.items()),'design')
+    e = r['evidence']
+    require(e==sources[r['id']] and e['language']==s['source_language'] and e['pages'] and e['asset'] and e['chunk'] and e['text'],'source')
+    require(all(nonempty(e[k]) for k in ('text','asset','chunk')) and
+            isinstance(e['pages'],list) and all(type(page) is int and page>0 for page in e['pages']),'locators')
+    require(r['verified'] is True and all(nonempty(r[k]) for k in ['question','jurisdiction','reviewer']),'review')
+    require(not r.get('needs_topic_check') and (e['section'] or nonempty(r.get('section_note'))),'topic/section')
+    for field in ['reference_facts','numbers']:
+        require(isinstance(r[field],list) and all(map(nonempty,r[field])),field)
+    if s['answerable']:
+        require(len(r['reference_facts']) >= (2 if s['category']=='synthesis' else 1) and r['expected_citations']==['E1'],'references')
+        require(s['category']!='numeric' or r['numbers'],'numbers')
+    else:
+        require(nonempty(r['missing_reason']) and not any(r[k] for k in ['expected_citations','reference_facts','numbers']),'absence')
 
 
 def freeze():

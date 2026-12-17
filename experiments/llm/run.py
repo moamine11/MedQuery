@@ -40,9 +40,9 @@ def directory(key,split):
     return ROOT/'runs'/split/key
 
 
-def completed(rows,seal,split):
+def completed(rows,seal,split,keys=MODELS):
     manifests = []
-    for k in MODELS:
+    for k in keys:
         d = directory(k,split)
         meta = read(d/'manifest.json')
         require(meta['seal']==seal and meta['model']==MODELS[k] and meta['settings']==SETTINGS
@@ -74,25 +74,45 @@ def checkpointed(d,meta,rows,generate):
             raise RuntimeError('generation failed')
 
 
-def accept_pilot(rows,seal):
-    manifests = completed(rows,seal,'pilot')
-    for k in MODELS:
-        for r in rows:
-            if r['split']=='pilot':
-                require(read(directory(k,'pilot')/(r['id']+'.json'))['status']=='ok','pilot failed')
-    save(ROOT/'pilot-accepted.json',manifests)
+def pilot_record(rows,seal,key):
+    manifest, = completed(rows,seal,'pilot',[key])
+    results = {}
+    for r in rows:
+        if r['split']=='pilot':
+            path = directory(key,'pilot')/(r['id']+'.json')
+            result = read(path)
+            require(result['status']=='ok' and result['id']==r['id'] and
+                    result['run_id']==manifest['run_id'],'pilot failed')
+            results[r['id']] = digest(path)
+    require(len(results)==6,'pilot count')
+    return dict(manifest=manifest,results=results)
+
+
+def accept_pilot(rows,seal,key):
+    save(directory(key,'pilot')/'accepted.json',pilot_record(rows,seal,key))
+
+
+def check_gate(rows,seal,key,meta):
+    accepted = read(directory(key,'pilot')/'accepted.json')
+    require(accepted==pilot_record(rows,seal,key),'pilot changed')
+    require(all(accepted['manifest'][k]==v for k,v in meta.items()
+                if k not in ('run_id','split')),'pilot settings changed')
 
 
 def execute(key,split):
     rows,seal = frozen()
     require(split in ('pilot','test'),'split')
-    if split=='test':
-        require(read(ROOT/'pilot-accepted.json')==completed(rows,seal,'pilot'),'pilot gate')
     meta = metadata(key,split,seal)
+    if split=='test':
+        check_gate(rows,seal,key,meta)
     for k in MODELS:
-        m = directory(k,split)/'manifest.json'
-        if m.exists():
-            require(read(m)['git']==meta['git'],'mixed commits')
+        for phase in ('pilot','test'):
+            m = directory(k,phase)/'manifest.json'
+            if m.exists():
+                previous = read(m)
+                require(all(previous[f]==meta[f] for f in
+                            ('git','environment','seal','settings','corpus','gpu','cuda','gpu_bytes')),
+                        'mixed runs')
     path = STORE/key
     verify_metadata(path,MODELS[key])
     verify(path,MODELS[key])
@@ -108,7 +128,7 @@ def main():
         if sys.argv[1]=='check':
             preflight([read(p) for p in sorted((ROOT/'review').glob('*.json'))])
         elif sys.argv[1]=='accept-pilot':
-            accept_pilot(*frozen())
+            accept_pilot(*frozen(),sys.argv[2])
         else:
             with (ROOT/'runtime.log').open('a') as log, contextlib.redirect_stderr(log), contextlib.redirect_stdout(log):
                 execute(sys.argv[2],sys.argv[1])
