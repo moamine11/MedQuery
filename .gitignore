@@ -96,3 +96,6 @@ Thumbs.db
 /docs/ingestion/finalization/
 /medquery_private_handover/
 /medquery_final_corpus/
+
+# Extraction evaluation: annotations, gold labels, page images and OCR text stay private
+experiments/extraction_eval/local/

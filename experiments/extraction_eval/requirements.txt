@@ -1,0 +1,13 @@
+ipython
+ipywidgets
+matplotlib
+numpy
+opencv-python
+pandas
+PyMuPDF
+
+# Optional, install only for the matching experiment (usually on HPC):
+# paddleocr<3 and paddlepaddle   (table Method B)
+# docling                        (reading order)
+# transformers and torch         (diagrams)
+# lingua-language-detector or fasttext   (language detection)
