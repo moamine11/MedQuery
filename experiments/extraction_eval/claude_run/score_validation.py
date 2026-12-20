@@ -27,6 +27,9 @@ def numbers(value):
 
 def main(register_csv, arabic_csv):
     human = read(register_csv)
+    fixes = Path(register_csv).with_name("corrections.csv")  # confirmed fixes; the exported CSV stays untouched
+    for fix in read(fixes) if fixes.is_file() else []:
+        next(h for h in human if h["id"] == fix["id"])[fix["field"]] = fix["value"]
     rows = {(r["physical_page"], r["grid_row"]): r for r in read(OUT / "register_rows.csv")}
     scans = {(r["physical_page"], r["grid_row"]): r for r in read(OUT / "scan_comparison.csv")}
     detail, shown = [], Counter()

@@ -79,7 +79,7 @@ Findings:
 - At least 5 codes among the 70 rows are visibly broken, and at least one row number is wrong.
 - The second scan fills gaps well, but on the random rows the first scan did at least as well (34 correct values against 31).
 - Showing a suggestion can steer the reviewer. Hide suggestions next time.
-- One correction is pending confirmation: row 10 (code 02 B 014) prints `PURETE ≥ 99.50%`.
+- Row 10 (code 02 B 014) prints `PURETE ≥ 99.50%`. The author confirmed it, and it is recorded in `local/validation/corrections.csv`.
 
 ### 4.4 PaddleOCR models against Tesseract (same 70 cells)
 
@@ -181,7 +181,7 @@ Checks for every new version: dose units from a known list; drug code matches th
 | Task | Amount |
 |---|---|
 | Register rows not checked | 161 of 231 (2 random, 40 with suggestion, 119 without) |
-| Confirm the `≥` row; fix the 2 `PG` values and broken codes | small |
+| Fix the 2 `PG` values and the broken codes | small |
 | Arabic repaired pages not reviewed | 260 of 290 |
 | Language suggestions to confirm | 50, then 250 candidates |
 | Reading-order references to confirm | 8 pages |
