@@ -38,11 +38,9 @@ def is_reversed_arabic(text, min_words=10):
     words = ARABIC_WORD.findall(fold_presentation_forms(text))
     if len(words) < min_words:
         return False
-    # Ta marbuta can only end a word; the article "al" normally starts one.
-    impossible = sum(word.startswith("ة") for word in words)
-    article = sum(word.startswith("ال") for word in words)
-    flipped = sum(word.endswith("لا") for word in words)
-    return impossible / len(words) > 0.02 and flipped > article
+    # Ta marbuta can only end a word and few words end in "lam alef": both show reversed text.
+    backwards = sum(word.startswith("ة") or word.endswith("لا") for word in words)
+    return backwards >= 3 and backwards / len(words) > 0.05
 
 
 def has_wrong_language_tag(tag, text, min_letters=200):

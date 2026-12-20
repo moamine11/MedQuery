@@ -1,5 +1,7 @@
 # MedQuery: annotation and extraction quality report
 
+**Newer results (20 December 2026):** see `DETAILED_REPORT.md`. It supersedes the figures and the "not run" items below.
+
 ## Summary
 
 We annotated 100 pages of the R1 corpus to find where text extraction fails. 59 pages were good, 19 acceptable and 22 bad. The worst cases are drug-register tables, where names, forms and strengths lose their link, and Arabic pages whose text is stored in an unsearchable or reversed form.
@@ -75,11 +77,11 @@ Suggested severity: 14 high, 16 medium, 4 low. These figures are not comparable 
 | Defect | Pages | Documents | Cause seen | Fix |
 |---|---:|---:|---|---|
 | Arabic display glyphs (presentation forms) | 79 | 6 | Text holds glyph shapes, not letters, so search cannot match it. 66 pages still have them in `normalized_text` | `fold_presentation_forms()` |
-| Reversed Arabic | 37 | 1 | Characters stored in visual order | OCR re-extraction |
+| Reversed Arabic | 272 | 1 | Characters stored in visual order | OCR re-extraction |
 | Broken font mapping | 28 | 1 | Latin letters such as `Ǽ` replace Arabic letter pairs | OCR re-extraction |
 | Wrong language tag | 50 | 4 | Tag says one language, the script is another | Correct the metadata |
 
-A page can have more than one defect. **None of the flagged pages is currently eligible for retrieval**, so repairing them would not change today's search results until they are re-reviewed and released.
+A page can have more than one defect. **Some of these pages are used by research search** (passages marked `research`). An earlier version of this report said none were; that was wrong. See `claude_run/` for the repair experiments.
 
 The checks are heuristics. The glyph fold is tested, but it has not been applied to the corpus.
 

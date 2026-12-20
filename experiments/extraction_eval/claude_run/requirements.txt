@@ -1,0 +1,8 @@
+pymupdf
+opencv-python
+numpy
+pytesseract
+docling
+lingua-language-detector
+rapidocr
+onnxruntime
