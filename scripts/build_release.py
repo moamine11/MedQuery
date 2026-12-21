@@ -11,7 +11,6 @@ from ingestion.academic_policy import (
 from ingestion.chunking import ACCEPTED_KINDS, validate_chunk_citations
 from ingestion.embeddings import get_model_spec, input_digest, format_passage_input
 
-from ingestion.storage import _validate_page_and_chunk_invariants
 from scripts.audit_hpc_export import require
 
 SPEC = get_model_spec()
@@ -186,6 +185,8 @@ def baseline(path):
 
 
 def prepare(work, archive, export):
+    from ingestion.storage import _validate_page_and_chunk_invariants
+
     docs, dbpages, dbchunks = baseline(work / "baseline.jsonl")
     require(
         digest(export)

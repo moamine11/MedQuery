@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = Path.home() / 'MedQuery-private/task4'
+ROOT = Path(os.environ.get('MEDQUERY_PRIVATE', Path.home() / 'MedQuery-private')).expanduser().resolve() / 'task4'
 ZIP = ROOT.parent / 'R1/medquery_final_corpus.zip'
 R1 = '2f39d51b2ff2187762e0ac46bf42e1280d208189e33cbddb4e15f8f9f85c2f54'
 MODELS = json.loads((HERE / 'configs/models.json').read_text())

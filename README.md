@@ -4,7 +4,9 @@ MedQuery is a private ENSIA academic corpus and local PostgreSQL/pgvector resear
 
 Read the [illustrated corpus report](docs/reports/FINAL_CORPUS_REPORT.pdf), [restore and data contract](docs/handover/FORMAT.md) and [retention note](docs/handover/GOVERNANCE.md). In the private ZIP the PDF, FORMAT.md and GOVERNANCE.md sit at the root. Use the repository for the Python CLI.
 
-**Task 4 is complete.** [Qwen3.5-9B is the provisional selection](experiments/llm/reports/FINAL_MODEL_SELECTION.md) for future fine-tuning. Gemma 4 12B is the strongest alternative. See the [final report and private access procedure](experiments/llm/reports/TASK4_FINAL_REPORT.md) and [ENSIA HPC notebook](experiments/llm/Task4.ipynb). The evaluation used two AI assessments without human or medical expert validation.
+**Task 5 and model handover.** Use base Qwen3.5-9B for internal research. The epoch-2 LoRA remains experimental. See the [workstream report](MODEL_WORKSTREAM_REPORT.md), [integration guide](MODEL_INTEGRATION_GUIDE.md) and [handover](MODEL_HANDOVER.md).
+
+**Task 4 is complete.** [Qwen3.5-9B was selected](experiments/llm/reports/FINAL_MODEL_SELECTION.md) for adaptation. Gemma 4 12B is the strongest alternative. See the [final report and private access procedure](experiments/llm/reports/TASK4_FINAL_REPORT.md) and [ENSIA HPC notebook](experiments/llm/Task4.ipynb). The evaluation used two AI assessments without human or medical expert validation.
 
 | R1 inventory | Count |
 |---|---:|

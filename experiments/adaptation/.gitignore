@@ -1,0 +1,5 @@
+*
+!*.py
+!run.sh
+!training.json
+!.gitignore

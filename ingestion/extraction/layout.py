@@ -4,10 +4,6 @@ from collections import Counter, defaultdict
 import re
 import unicodedata
 
-import pymupdf
-
-from experiments.extraction.engines import area, overlap, pdf_box, rect_union
-
 HEADING = re.compile(r"^\s*(\d+(?:\.\d+)*)(?:[.)])?\s+\D")
 LIST = re.compile(r"^\s*(?:[•▪◦●*]|[-–]\s|\(?[\d٠-٩]+[.)]\s|[a-zA-Z][.)]\s)")
 TABLE_CAPTION = re.compile(r"^\s*(?:table(?:au)?\s+(?:\d+(?:\.\d+)*|[IVX]+)(?=[\s.:—–-]|$)|الجدول(?=[\s\d]))", re.I)
@@ -27,6 +23,9 @@ def dominant_direction(text, fallback="ltr"):
 
 
 def native_lines(page, headings):
+    import pymupdf
+    from experiments.extraction.engines import area, overlap, pdf_box
+
     raw = page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
     lines = []
     for block in raw["blocks"]:
@@ -45,6 +44,8 @@ def native_lines(page, headings):
 
 
 def engine_lines(raw):
+    from experiments.extraction.engines import rect_union
+
     return [{"text": " ".join(word["text"] for word in words), "bbox": rect_union([word["bbox"] for word in words]),
              "group": None, "style": None, "vertical": False}
             for line in raw["lines"] if (words := [word for word in line
@@ -136,4 +137,6 @@ def printed_label(lines, pdf_label):
 
 
 def comparable_geometry(a, b):
+    from experiments.extraction.engines import area, overlap
+
     return overlap(a, b) / min(area(a), area(b)) if valid_box(a) and valid_box(b) else 0
