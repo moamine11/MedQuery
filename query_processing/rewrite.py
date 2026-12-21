@@ -66,8 +66,137 @@ def _other_language_terms(
     return " ".join(dict.fromkeys(translated)), target_language
 
 
+_NUM_UNIT_KINDS = ("number", "unit")
+
+
+def _cue_span(original: str, cue: str) -> tuple[int, int] | None:
+    match = re.search(
+        r"(?<![\w\u0600-\u06FF])" + re.escape(cue) + r"(?![\w\u0600-\u06FF])",
+        original,
+        re.IGNORECASE,
+    )
+    return match.span() if match else None
+
+
+def _numeric_pieces(
+    original: str,
+    protected_terms: list[ProtectedTerm],
+    entities: list[Entity] | None = None,
+) -> list[tuple[int, int]]:
+    """Spans of numbers, with an adjacent unit merged ("500 mg", "10 mg/kg").
+
+    Numbers that are part of an entity ("type 2") are excluded: the entity carries them.
+    """
+
+    inside = [e.span for e in entities or [] if e.span != (0, 0)]
+    terms = sorted(
+        (
+            t for t in protected_terms
+            if t.kind in _NUM_UNIT_KINDS
+            and not any(a <= t.span[0] and t.span[1] <= b for a, b in inside)
+        ),
+        key=lambda t: t.span,
+    )
+    spans: list[tuple[int, int]] = []
+    for term in terms:
+        start, end = term.span
+        if spans and term.kind == "unit" and original[spans[-1][1]:start].strip() == "":
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
+    return spans
+
+
+def ordered_keyword_query(
+    original: str,
+    entities: list[Entity],
+    protected_terms: list[ProtectedTerm],
+    negations: list[Negation],
+) -> str | None:
+    """Entity/number/negation keywords in ORIGINAL order, negation kept before its scope.
+
+    Returns None when the structure cannot be verified (entity spans that do not point
+    into the original text, or a negation cue with nothing in its scope): the caller
+    must then not offer a keyword variant rather than guess.
+    """
+
+    pieces: list[tuple[int, int, str]] = []
+    for entity in entities:
+        start, end = entity.span
+        if (start, end) == (0, 0) or original[start:end].lower() != entity.text.lower():
+            if negations:
+                return None
+            continue
+        pieces.append((start, end, original[start:end]))
+    for start, end in _numeric_pieces(original, protected_terms):
+        pieces.append((start, end, original[start:end]))
+    for term in protected_terms:
+        if term.kind == "drug":
+            pieces.append((term.span[0], term.span[1], original[term.span[0]:term.span[1]]))
+
+    scope_ends: list[int] = []
+    for negation in negations:
+        span = _cue_span(original, negation.term)
+        if span is None:
+            return None
+        pieces.append((span[0], span[1], original[span[0]:span[1]]))
+        scope_start = original.lower().find(negation.scope.lower(), span[1]) if negation.scope else -1
+        if scope_start < 0:
+            return None
+        scope_ends.append(scope_start + len(negation.scope))
+
+    if not any(True for e in entities if e.span != (0, 0)) and not any(t.kind == "drug" for t in protected_terms):
+        return None  # numbers/negation alone are not a useful keyword query
+    pieces.sort(key=lambda p: (p[0], -(p[1] - p[0])))
+    kept: list[tuple[int, int, str]] = []
+    for piece in pieces:  # drop pieces contained in an earlier, longer piece
+        if kept and piece[0] < kept[-1][1]:
+            continue
+        kept.append(piece)
+    if not kept:
+        return None
+
+    out: list[str] = []
+    for index, (start, end, text) in enumerate(kept):
+        out.append(text)
+        nxt = kept[index + 1][0] if index + 1 < len(kept) else None
+        # a comma marks where a negated scope ends, so the cue cannot read as covering later terms
+        if nxt is not None and any(end <= e <= nxt for e in scope_ends if e > start):
+            out[-1] = text + ","
+    return " ".join(out)
+
+
+def variant_preserves_meaning(
+    variant: str,
+    protected_terms: list[ProtectedTerm],
+    negations: list[Negation],
+    check_drugs: bool = True,
+) -> bool:
+    """A rewrite must keep every number, unit, drug and negation cue, with each cue
+    still directly before the first word of what it negates."""
+
+    lowered = variant.lower()
+    for term in protected_terms:
+        if term.kind == "drug" and not check_drugs:
+            continue
+        if term.text.lower() not in lowered:
+            return False
+    for negation in negations:
+        first = negation.scope.split()[0] if negation.scope.split() else ""
+        if not first:
+            return False
+        pattern = re.escape(negation.term) + r"\s+" + re.escape(first)
+        if not re.search(pattern, variant, re.IGNORECASE):
+            return False
+    return True
+
+
 class RuleBasedRewriter:
-    """Generate at most two conservative variants after original/normalized."""
+    """Generate at most two conservative variants after original/normalized.
+
+    Every variant is checked by `variant_preserves_meaning`; a failing variant is
+    dropped, never repaired by guessing.
+    """
 
     def rewrite(
         self,
@@ -78,48 +207,33 @@ class RuleBasedRewriter:
         protected_terms: list[ProtectedTerm] | None = None,
         negations: list[Negation] | None = None,
     ) -> list[SearchQuery]:
+        protected = list(protected_terms or [])
+        negs = list(negations or [])
         variants: list[SearchQuery] = []
 
         expanded = build_expanded_text(normalized)
-        if expanded != normalized:
-            variants.append(
-                SearchQuery(text=expanded, kind="expanded", language=language)
-            )
+        if expanded != normalized and variant_preserves_meaning(expanded, protected, negs):
+            variants.append(SearchQuery(text=expanded, kind="expanded", language=language))
 
-        unique_entities: list[str] = []
-        for entity in entities:
-            if entity.text not in unique_entities:
-                unique_entities.append(entity.text)
-        if unique_entities:
-            keyword_text = " ".join(unique_entities)
-            preserved: list[str] = []
-            for term in protected_terms or []:
-                if term.text not in keyword_text:
-                    preserved.append(term.text)
-            for negation in negations or []:
-                if negation.term not in keyword_text:
-                    preserved.append(negation.term)
-            if preserved:
-                keyword_text = f"{keyword_text} {' '.join(preserved)}".strip()
-            if keyword_text != normalized:
-                variants.append(
-                    SearchQuery(
-                        text=keyword_text,
-                        kind="rewritten",
-                        language=language,
-                    )
-                )
+        keyword_text = ordered_keyword_query(original, entities, protected, negs)
+        if (
+            keyword_text
+            and keyword_text != normalized
+            and variant_preserves_meaning(keyword_text, protected, negs)
+        ):
+            variants.append(SearchQuery(text=keyword_text, kind="rewritten", language=language))
 
-        translated = _other_language_terms(entities)
+        # Cross-language variant: only for non-negated queries (a negation cue cannot be
+        # translated safely from a lexicon), always carrying the original numbers/units.
+        translated = _other_language_terms(entities) if not negs else None
         if translated is not None and len(variants) < 2:
             text, target_language = translated
-            variants.append(
-                SearchQuery(
-                    text=text,
-                    kind="rewritten",
-                    language=target_language,
-                )
-            )
+            numeric = [original[a:b] for a, b in _numeric_pieces(original, protected, entities)]
+            candidate = " ".join([text, *numeric]).strip()
+            inside = [e.span for e in entities if e.span != (0, 0)]
+            needed = [t for t in protected if t.kind in _NUM_UNIT_KINDS and not any(a <= t.span[0] and t.span[1] <= b for a, b in inside)]
+            if variant_preserves_meaning(candidate, needed, [], check_drugs=False):
+                variants.append(SearchQuery(text=candidate, kind="rewritten", language=target_language))
 
         return variants[:2]
 

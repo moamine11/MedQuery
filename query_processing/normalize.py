@@ -19,10 +19,14 @@ TASHKEEL_RE = re.compile(
 
 ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
+# Multi-letter units and % are protected wherever they stand alone. Single-letter units
+# (g, l) are protected only directly after a number, so French elisions such as the
+# "l" of "l'amoxicilline" are never mistaken for litres.
+_UNIT_BOUNDARY = r"(?![A-Za-zÀ-ÖØ-öø-ÿ'’])"
 UNIT_PATTERN = (
-    r"(?<![A-Za-zÀ-ÖØ-öø-ÿ])"
-    r"(?:mg\s*/\s*kg|mg|ml|UI|uI|µg|mcg|g|kg|l|%|µl|mcL)"
-    r"(?![A-Za-zÀ-ÖØ-öø-ÿ])"
+    r"(?:(?<![A-Za-zÀ-ÖØ-öø-ÿ'’])(?:mg\s*/\s*kg|mg|ml|UI|uI|µg|mcg|kg|%|µl|mcL)" + _UNIT_BOUNDARY + r")"
+    r"|(?:(?<=[0-9٠-٩])(?:g|l)" + _UNIT_BOUNDARY + r")"
+    r"|(?:(?<=[0-9٠-٩]\s)(?:g|l)" + _UNIT_BOUNDARY + r")"
 )
 
 NUMBER_PATTERN = (
@@ -66,7 +70,7 @@ DRUG_NAMES = {
     "salbutamol",
 }
 
-MEDICAL_LEXICON = sorted(
+_GENERAL_MEDICAL_WORDS = (
     {
         "hypertension",
         "hypotension",
@@ -92,8 +96,26 @@ MEDICAL_LEXICON = sorted(
         "pediatric",
         "paediatric",
         "pediatrics",
-    }.union(DRUG_NAMES)
+    }
 )
+# Drug names are deliberately excluded: spelling "repair" could change a drug identity.
+def _lexicon_drug_terms() -> set[str]:
+    """Drug names from the editable entity lexicon, so protection grows with the lexicon."""
+
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).with_name("data") / "entities.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {t.lower() for r in rows if r.get("type") == "drug" for t in r.get("terms", []) if len(t) >= 4}
+
+
+DRUG_NAMES = DRUG_NAMES | _lexicon_drug_terms()
+
+MEDICAL_LEXICON = sorted(_GENERAL_MEDICAL_WORDS - DRUG_NAMES)
 
 
 def normalize_unicode(text: str) -> str:
@@ -211,6 +233,10 @@ def correct_latin_medical_words(
 
         pieces.append(text[cursor:start])
         word = match.group(0)
+        if len(word) < 6:  # too short for a safe fuzzy correction
+            pieces.append(word)
+            cursor = end
+            continue
         best_word = word
         best_score = 0.0
         for candidate in MEDICAL_LEXICON:

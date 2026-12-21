@@ -29,7 +29,7 @@ from .rewrite import RuleBasedRewriter
 from .filters import build_filters
 
 
-PIPELINE_VERSION = "0.4.0"
+PIPELINE_VERSION = "0.5.0"
 
 
 class PipelineStage(Protocol):
@@ -116,8 +116,6 @@ class HistoryStage:
         history: list[Turn],
         result: ProcessedQuery,
     ) -> ProcessedQuery:
-        if not history:
-            return result
         resolved, is_followup, resolved_from_history, ambiguities, entities = resolve_followup(
             query,
             history,

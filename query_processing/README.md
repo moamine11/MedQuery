@@ -137,7 +137,8 @@ conservative stages.
   "search_queries": [
     {"text": "Quelle est la dose de Metformine 500 mg ?", "kind": "original", "language": "fr"},
     {"text": "Quelle est la dose de Metformine 500 mg ?", "kind": "normalized", "language": "fr"},
-    {"text": "Metformine 500 mg", "kind": "rewritten", "language": "fr"}
+    {"text": "Metformine 500 mg", "kind": "rewritten", "language": "fr"},
+    {"text": "ميتفورمين 500 mg", "kind": "rewritten", "language": "ar"}
   ],
   "filters": {
     "language": "fr",
@@ -155,7 +156,7 @@ conservative stages.
   "needs_clarification": false,
   "is_followup": false,
   "resolved_from_history": false,
-  "pipeline_version": "0.4.0"
+  "pipeline_version": "0.5.0"
 }
 ```
 
@@ -194,7 +195,7 @@ conservative stages.
   "needs_clarification": false,
   "is_followup": false,
   "resolved_from_history": false,
-  "pipeline_version": "0.4.0"
+  "pipeline_version": "0.5.0"
 }
 ```
 
@@ -236,7 +237,7 @@ conservative stages.
   "needs_clarification": false,
   "is_followup": false,
   "resolved_from_history": false,
-  "pipeline_version": "0.4.0"
+  "pipeline_version": "0.5.0"
 }
 ```
 
@@ -261,8 +262,7 @@ conservative stages.
   ],
   "search_queries": [
     {"text": "Metformine sans insuffisance rénale", "kind": "original", "language": "fr"},
-    {"text": "Metformine sans insuffisance rénale", "kind": "normalized", "language": "fr"},
-    {"text": "Metformine insuffisance rénale sans", "kind": "rewritten", "language": "fr"}
+    {"text": "Metformine sans insuffisance rénale", "kind": "normalized", "language": "fr"}
   ],
   "filters": {
     "language": "fr",
@@ -280,7 +280,7 @@ conservative stages.
   "needs_clarification": false,
   "is_followup": false,
   "resolved_from_history": false,
-  "pipeline_version": "0.4.0"
+  "pipeline_version": "0.5.0"
 }
 ```
 
@@ -322,7 +322,7 @@ conservative stages.
   "needs_clarification": false,
   "is_followup": true,
   "resolved_from_history": true,
-  "pipeline_version": "0.4.0"
+  "pipeline_version": "0.5.0"
 }
 ```
 
@@ -346,6 +346,22 @@ with it, and must never turn uncertainty into a clinical fact.
 Negation is a semantic-preservation guard, not a positive filter. A cue such as
 `sans insuffisance rénale` must remain negated in original and rewritten
 queries.
+
+## Meaning-preservation guarantees (0.5.0)
+
+Every non-original search variant passes `variant_preserves_meaning` or is dropped:
+
+- every number, unit and drug name detected in the original must appear in the variant;
+- every negation cue must still stand directly before the first word of what it negates,
+  and a comma marks where a negated scope ends;
+- cross-language variants are produced only for non-negated queries (a negation cue is
+  never translated from a lexicon) and always carry the original numbers and units;
+- a context-dependent follow-up with no usable history sets `needs_clarification`
+  instead of being guessed; a resolved follow-up keeps its own words verbatim.
+
+Negation scope ends at the first clause boundary (`, ; : ( )`, `et/and/puis/...`).
+Drug names are never fuzzy-"corrected", and single-letter units (`g`, `l`) are protected
+only directly after a number, so the `l` of `l'amoxicilline` is not a litre.
 
 ## Rewriting
 
@@ -462,6 +478,10 @@ abbreviations, follow-ups, filters, rewriting, and the offline evaluation hook.
 They use only Python and the installed optional helpers.
 
 ## Draft evaluation
+
+Measured results for 0.5.0 are in `query_processing/eval/results.md`. The 120 draft rows were
+used while fixing the module, so they overstate performance; an independent check on benchmark
+questions is in `docs/quality/`.
 
 The 120-row labeled draft dataset is at
 [query_processing/eval/dataset.jsonl](/C:/Users/Administrator/Desktop/nlp_proj/MedQuery/query_processing/eval/dataset.jsonl).

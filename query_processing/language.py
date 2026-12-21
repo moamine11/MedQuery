@@ -11,36 +11,24 @@ ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
 LATIN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")
 LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]+")
 
+# Markers are exclusive to one language. Words that are spelled the same in French and
+# English (dose, dosage, patient, protocole, diabetes...) are deliberately absent: they
+# previously made single-language questions look code-switched.
 FRENCH_MARKERS = {
-    "à",
-    "avec",
-    "chez",
-    "combien",
-    "dose",
-    "du",
-    "femme",
-    "grossesse",
-    "la",
-    "les",
-    "pour",
-    "quel",
-    "quelle",
-    "sans",
-    "traitement",
-    "une",
+    "à", "au", "aux", "avec", "après", "chez", "combien", "dans", "des", "doit", "du", "est", "et",
+    "faut", "femme", "grossesse", "il", "je", "la", "le", "les", "ne", "pas", "peut", "peut-on", "puis",
+    "pour", "quel", "quelle", "quels", "quelles", "qu", "sans", "sont", "traitement", "un", "une",
+    "enceinte", "enfant", "contre-indication", "surveillance", "suivi", "l", "d",
+    "posologie", "adulte", "âgé", "âgée", "personne", "nourrisson", "insuffisance", "rénale", "diabétique",
 }
 
 ENGLISH_MARKERS = {
-    "dosage",
-    "pregnant",
-    "patient",
-    "treatment",
-    "what",
-    "which",
-    "without",
-    "contraindication",
-    "contraindications",
+    "about", "after", "and", "are", "can", "does", "during", "for", "give", "how", "in", "is", "of",
+    "or", "should", "the", "to", "what", "when", "which", "with", "without", "safe", "treatment",
+    "pregnant", "pregnancy", "contraindication", "contraindications", "no", "not", "never",
 }
+# A query counts as code-switched Latin text only with at least this many exclusive hits per language.
+_MIXED_MIN_HITS = 2
 
 
 def _lingua_detect(text: str) -> tuple[Language | None, float]:
@@ -183,22 +171,22 @@ def detect_language(
         confidence = 0.95 if segments else 0.50
     elif has_latin:
         lowered = text.lower()
-        has_french_marker = any(
-            re.search(rf"(?<![\w]){re.escape(marker)}(?![\w])", lowered)
-            for marker in FRENCH_MARKERS
-        )
-        has_english_marker = any(
-            re.search(rf"(?<![\w]){re.escape(marker)}(?![\w])", lowered)
-            for marker in ENGLISH_MARKERS
-        )
-        if has_french_marker and has_english_marker:
-            overall = "mixed"
-            latin_segments = [segment for segment in segments if segment.language in ("fr", "en")]
-            confidence = (
-                sum(segment.confidence for segment in latin_segments) / len(latin_segments)
-                if latin_segments
-                else 0.50
+
+        def _hits(markers: set[str]) -> int:
+            return sum(
+                1 for marker in markers
+                if re.search(rf"(?<![\wÀ-ÿ]){re.escape(marker)}(?![\wÀ-ÿ])", lowered)
             )
+
+        french_hits, english_hits = _hits(FRENCH_MARKERS), _hits(ENGLISH_MARKERS)
+        if re.search(r"[éèêëàâçôûùîï]", lowered):  # accented Latin letters point to French
+            french_hits += 1
+        if french_hits >= _MIXED_MIN_HITS and english_hits >= _MIXED_MIN_HITS:
+            overall = "mixed"
+            confidence = 0.6
+        elif french_hits != english_hits:
+            overall = "fr" if french_hits > english_hits else "en"
+            confidence = min(0.95, 0.55 + 0.08 * max(french_hits, english_hits))
         else:
             overall, confidence = detect_latin_language(text)
     else:

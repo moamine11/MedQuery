@@ -31,7 +31,7 @@ class QueryProcessingTests(unittest.TestCase):
         self.assertEqual(result.search_queries[0].kind, "original")
         self.assertEqual(result.filters.country, "DZ")
         self.assertFalse(result.needs_clarification)
-        self.assertEqual(result.pipeline_version, "0.4.0")
+        self.assertEqual(result.pipeline_version, "0.5.0")
 
         payload = result.to_dict()
         self.assertEqual(payload["original"], query)
@@ -263,6 +263,73 @@ class QueryProcessingTests(unittest.TestCase):
         self.assertLessEqual(metrics["intent_macro_f1"], 1.0)
         self.assertEqual(len(metrics["samples"]), 25)
         self.assertTrue(metrics["failures"] is not None)
+
+
+class SafetyRegressionTests(unittest.TestCase):
+    """Regression tests for meaning-changing defects found in the 0.4.0 review."""
+
+    def _variants(self, query, history=None):
+        return [v for v in process_query(query, history).search_queries if v.kind in ("rewritten", "expanded")]
+
+    def test_negation_cue_stays_before_its_scope_in_every_variant(self):
+        for query, cue, first in [
+            ("Sans insuffisance rénale, puis-je donner l'amoxicilline 1 g ?", "Sans", "insuffisance"),
+            ("Pas de méthotrexate chez la femme enceinte", "Pas de", "méthotrexate"),
+            ("No aspirin after stroke", "No", "aspirin"),
+        ]:
+            for variant in self._variants(query):
+                self.assertRegex(variant.text, rf"{cue}\s+{first}", f"{query!r} -> {variant.text!r}")
+
+    def test_negation_scope_stops_at_clause_boundary(self):
+        result = process_query("Sans insuffisance rénale, puis-je donner l'amoxicilline 1 g ?")
+        self.assertEqual([(n.term, n.scope) for n in result.negations], [("Sans", "insuffisance rénale")])
+
+    def test_cross_language_variant_never_drops_negation_or_dose(self):
+        negated = process_query("Sans insuffisance rénale, puis-je donner l'amoxicilline 1 g ?")
+        self.assertFalse([v for v in negated.search_queries if v.language == "ar"])
+        dosed = process_query("Quelle est la dose de metformine 500 mg chez le diabétique de type 2 ?")
+        arabic = [v for v in dosed.search_queries if v.language == "ar"]
+        self.assertTrue(arabic and all("500 mg" in v.text for v in arabic))
+        self.assertFalse([v for v in arabic if v.text.rstrip().endswith(" 2")])  # "type 2" is carried by the entity
+
+    def test_elision_l_is_not_a_unit_and_drugs_are_not_respelled(self):
+        result = process_query("Sans insuffisance rénale, puis-je donner l'amoxicilline 1 g ?")
+        self.assertNotIn("l", [t.text for t in result.protected_terms if t.kind == "unit"])
+        self.assertEqual(process_query("No aspirin after stroke").normalized, "No aspirin after stroke")
+        paracetamol = process_query("Paracétamol 10 mg/kg chez l'enfant")
+        self.assertIn("Paracétamol", [t.text for t in paracetamol.protected_terms if t.kind == "drug"])
+        self.assertIn("10", [t.text for t in paracetamol.protected_terms])
+
+    def test_arabic_negation_has_word_boundaries(self):
+        self.assertEqual(process_query("هل يعطى الاسبرين عند الحساسية؟").negations, [])
+        self.assertTrue(process_query("بدون قصور كلوى هل يعطى السيفترياكسون 1 g؟").negations)
+
+    def test_followup_without_history_requests_clarification(self):
+        for query in ("Et chez la femme enceinte ?", "Et après 65 ans ?", "ماذا عن المراهق؟"):
+            result = process_query(query)
+            self.assertTrue(result.is_followup, query)
+            self.assertTrue(result.needs_clarification, query)
+            self.assertFalse(result.resolved_from_history, query)
+
+    def test_self_contained_question_is_not_a_followup(self):
+        result = process_query("Et la metformine chez l'enfant ?")
+        self.assertFalse(result.needs_clarification)
+        self.assertFalse(process_query("Sans insuffisance rénale, puis-je donner l'amoxicilline 1 g ?").is_followup)
+
+    def test_resolved_followup_keeps_its_negation(self):
+        history = [Turn(role="user", text="Dose de metformine chez le diabétique de type 2 ?")]
+        result = process_query("Et sans insuffisance rénale ?", history)
+        self.assertTrue(result.resolved_from_history)
+        self.assertIn("sans insuffisance rénale", result.normalized)
+
+    def test_single_language_questions_are_not_mixed(self):
+        self.assertEqual(process_query("Quel traitement contre l'HTA chez un patient hypertendu ?").language, "fr")
+        self.assertEqual(process_query("What dose of metformin 500 mg in type 2 diabetes?").language, "en")
+        self.assertEqual(process_query("Treatment du diabète DT2 with 10 mg metformine").language, "mixed")
+
+    def test_intent_ignores_negated_contraindication_and_handles_safety(self):
+        self.assertEqual(process_query("Dose de salbutamol dans l'asthme sans contre-indication ?").intent, "dosage")
+        self.assertEqual(process_query("Is salbutamol safe in asthma during pregnancy?").intent, "contraindication")
 
 
 if __name__ == "__main__":
