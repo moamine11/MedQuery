@@ -1,0 +1,12 @@
+{
+  "name": "dalil-clinical-protocol-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Project 8 — Clinical Protocol Documentation Assistant: physician web app with mock NLP backend",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.mjs"
+  }
+}

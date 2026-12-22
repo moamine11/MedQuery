@@ -1,0 +1,22 @@
+# Dalil demo behind an existing Traefik (HTTPS by Let's Encrypt).
+# Run on the server:  DOMAIN=dalil.example.org docker compose up -d --build
+name: dalil
+services:
+  app:
+    build: .
+    image: dalil:prod
+    restart: unless-stopped
+    read_only: true
+    mem_limit: 256m
+    networks: [web]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=skillone_default
+      - traefik.http.routers.dalil.rule=Host(`${DOMAIN:?set DOMAIN}`)
+      - traefik.http.routers.dalil.entrypoints=websecure
+      - traefik.http.routers.dalil.tls.certresolver=le
+      - traefik.http.services.dalil.loadbalancer.server.port=3000
+networks:
+  web:
+    external: true
+    name: skillone_default
