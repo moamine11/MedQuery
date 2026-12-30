@@ -175,12 +175,16 @@ export function mount(root, [convId]) {
 
     const counter = { n: 0 };
     const cards = r.cards.map((c) => `<article class="answer-card"><p dir="auto">${tokens(c.text, r.citations, counter)}</p></article>`).join('');
+    const caveatsHtml = Array.isArray(r.caveats) && r.caveats.length
+      ? `<div class="banner banner-warn">${icon('info')}<span>${r.caveats.map((c) => esc(c)).join(' · ')}</span></div>`
+      : '';
     const n = r.citations.length;
     el.innerHTML = `
       <div class="msg-head">
         ${mark('mark-sm')}<span class="msg-label">${esc(t('chat.label'))}</span>
-        <span class="pill pill-ok">${icon('shield')}<span>${esc(n === 1 ? t('chat.grounded1') : t('chat.grounded', { n }))}</span></span>
+        <span class="pill ${r.verdict === 'qualified' ? 'badge-warn' : 'pill-ok'}">${icon('shield')}<span>${esc(n === 1 ? t('chat.grounded1') : t('chat.grounded', { n }))}</span></span>
       </div>
+      ${caveatsHtml}
       <div class="answer-cards">${cards}</div>
       <section class="sources" style="--d:${counter.n}" aria-label="${esc(t('chat.sources'))}">
         <h3 class="sources-title">${esc(t('chat.sources'))}</h3>
@@ -252,7 +256,7 @@ export function mount(root, [convId]) {
     pending = true; syncSend(); form.classList.add('busy'); chatEl.classList.add('is-busy');
     ctrl = new AbortController();
     try {
-      const r = await api('/answers', { method: 'POST', body: { question: q, conversation_id: conv.id, lang: getLang() }, timeout: 12000, signal: ctrl.signal });
+      const r = await api('/answers', { method: 'POST', body: { question: q, conversation_id: conv.id, lang: getLang() }, timeout: 35000, signal: ctrl.signal });
       if (!alive) return;
       const first = !conv.id;
       conv.id = r.conversation_id;

@@ -12,8 +12,26 @@ import { listCalculators, calculate, verifyRegistry } from './mock/calculators.j
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(ROOT, 'public');
 const PORT = Number(process.env.PORT) || 3000;
+const NLP_API_URL = (process.env.NLP_API_URL || '').trim().replace(/\/+$/, '');
 const API_VERSION = '1.0';
 const BOOT = Date.now();
+
+async function proxyNlp(path, { method = 'GET', body, timeout = 30000 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort('timeout'), timeout);
+  try {
+    const res = await fetch(`${NLP_API_URL}${path}`, {
+      method,
+      headers: body === undefined ? { accept: 'application/json' } : { 'content-type': 'application/json', accept: 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, ok: res.ok, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const registry = verifyRegistry((...a) => console.error(...a));
 console.log('[dalil] calculator registry', JSON.stringify(registry));
@@ -99,6 +117,27 @@ async function api(req, res, url) {
   const method = req.method;
 
   if (path === '/status' && method === 'GET') {
+    if (NLP_API_URL && sc === 'normal') {
+      try {
+        const up = await proxyNlp('/v1/status', { timeout: 5000 });
+        if (up.ok) {
+          return send(res, 200, {
+            ...up.data,
+            service: 'dalil-web',
+            calculators: { approved: registry.filter((c) => c.status === 'approved').length, pending: registry.filter((c) => c.status !== 'approved').length },
+            uptime_s: Math.round((Date.now() - BOOT) / 1000), time: new Date().toISOString(),
+          });
+        }
+      } catch {
+        return send(res, 200, {
+          api_version: API_VERSION, service: 'dalil-web', mode: 'live',
+          nlp: { state: 'unavailable', endpoint: NLP_API_URL },
+          index: { state: 'unavailable', documents: 0, passages: 0, version: 'medquery-r1/serving_fast', last_indexed: null },
+          calculators: { approved: registry.filter((c) => c.status === 'approved').length, pending: registry.filter((c) => c.status !== 'approved').length },
+          uptime_s: Math.round((Date.now() - BOOT) / 1000), time: new Date().toISOString(),
+        });
+      }
+    }
     return send(res, 200, {
       api_version: API_VERSION, service: 'dalil-web', mode: 'mock',
       nlp: { state: sc === 'error' ? 'degraded' : sc === 'index_down' ? 'unavailable' : 'ok', endpoint: 'local mock (in-process)' },
@@ -109,10 +148,26 @@ async function api(req, res, url) {
   }
 
   if (path === '/documents' && method === 'GET') {
+    if (NLP_API_URL) {
+      try {
+        const up = await proxyNlp(`/v1/documents${url.search}`, { timeout: 10000 });
+        return send(res, up.status, up.data);
+      } catch {
+        return fail(res, 503, 'INDEX_UNAVAILABLE', 'Could not reach the local R1 document service.');
+      }
+    }
     return send(res, 200, { api_version: API_VERSION, ...searchDocuments(url.searchParams) });
   }
-  let m = /^\/documents\/([\w-]{1,40})$/.exec(path);
+  let m = /^\/documents\/([\w-]{1,64})$/.exec(path);
   if (m && method === 'GET') {
+    if (NLP_API_URL) {
+      try {
+        const up = await proxyNlp(`/v1/documents/${encodeURIComponent(m[1])}`, { timeout: 10000 });
+        return send(res, up.status, up.data);
+      } catch {
+        return fail(res, 503, 'INDEX_UNAVAILABLE', 'Could not reach the local R1 document service.');
+      }
+    }
     const d = getDocument(m[1]);
     if (!d) return fail(res, 404, 'DOCUMENT_NOT_FOUND', 'No document with this id in the local index.');
     const body = { api_version: API_VERSION, document: { ...meta(d), sections: d.sections, pages: d.asset.available ? d.pages : [] } };
@@ -131,9 +186,6 @@ async function api(req, res, url) {
 
     if (sc === 'index_down') { await sleep(500); return fail(res, 503, 'INDEX_UNAVAILABLE', 'The local document index is not available.', { index_state: 'unavailable' }); }
     if (sc === 'error') { await sleep(800); return fail(res, 502, 'NLP_SERVICE_ERROR', 'The answer service returned an error.'); }
-    const delay = sc === 'timeout' ? 20000 : sc === 'slow' ? rand(5200, 6400) : rand(1100, 1700);
-    await sleep(delay);
-    if (res.destroyed) return; // client gave up (timeout scenario)
 
     let conv = typeof body.conversation_id === 'string' ? s.conversations.get(body.conversation_id) : null;
     if (!conv) {
@@ -142,10 +194,39 @@ async function api(req, res, url) {
       conv = { id, title: question.length > 60 ? `${question.slice(0, 57)}…` : question, created_at: new Date().toISOString(), messages: [], topic: null };
       s.conversations.set(id, conv);
     }
-    const r = answer(question, lang, conv.topic);
-    if (r.topic) conv.topic = r.topic;
+
+    let response;
+    if (NLP_API_URL && sc === 'normal') {
+      try {
+        const up = await proxyNlp('/v1/answers', {
+          method: 'POST',
+          body: { question, lang, history: conv.messages.slice(-6).map(({ role, text }) => ({ role, text: text || '' })) },
+          timeout: 30000,
+        });
+        if (!up.ok) return fail(res, up.status || 502, 'NLP_SERVICE_ERROR', up.data?.error?.message || 'NLP service failed.');
+        response = {
+          status: up.data.status,
+          verdict: up.data.verdict || null,
+          reason: up.data.reason || null,
+          cards: up.data.cards || [],
+          citations: up.data.citations || [],
+          caveats: up.data.caveats || [],
+          safety_flags: up.data.safety_flags || [],
+          generation_mode: up.data.generation_mode || null,
+          latency_ms: up.data.latency_ms ?? 0,
+        };
+      } catch {
+        return fail(res, 503, 'INDEX_UNAVAILABLE', 'Local NLP service is unreachable.', { index_state: 'unavailable' });
+      }
+    } else {
+      const delay = sc === 'timeout' ? 20000 : sc === 'slow' ? rand(5200, 6400) : rand(1100, 1700);
+      await sleep(delay);
+      if (res.destroyed) return; // client gave up (timeout scenario)
+      const r = answer(question, lang, conv.topic);
+      if (r.topic) conv.topic = r.topic;
+      response = { status: r.status, reason: r.reason || null, cards: r.cards, citations: r.citations, latency_ms: delay };
+    }
     const now = new Date().toISOString();
-    const response = { status: r.status, reason: r.reason || null, cards: r.cards, citations: r.citations, latency_ms: delay };
     conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'user', text: question, at: now });
     conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'assistant', at: now, response });
     if (conv.messages.length > MAX_MESSAGES) conv.messages.splice(0, conv.messages.length - MAX_MESSAGES);
