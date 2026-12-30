@@ -10,12 +10,19 @@ Bridges the frozen R1 schema (serving.research_fast / corpus.research) to:
 from __future__ import annotations
 
 import json
+import os
 import re
-from typing import Any, Mapping, Sequence
+import threading
+from collections import OrderedDict
+from typing import Any, Callable, Mapping, Sequence
 
 from .bm25 import BM25Index
 from .filters import RetrievalFilters, apply_jurisdiction_priority, filter_passages
+from .fusion import reciprocal_rank_fusion
 from .postprocessing import deduplicate_passages
+
+PINNED_E5_MODEL = "intfloat/multilingual-e5-small"
+PINNED_E5_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 
 
 R1_SERVING_SQL = """
@@ -314,3 +321,229 @@ class R1BM25Retriever:
             boost=self.jurisdiction_boost,
         )
         return ranked[:top_k]
+
+
+class R1QueryEncoder:
+    """Offline-capable pinned multilingual-e5-small query encoder with thread-safe LRU cache.
+
+    Matches R1 model.json exactly:
+      - intfloat/multilingual-e5-small @ 614241f622f53c4eeff9890bdc4f31cfecc418b3
+      - prefix 'query: ', masked mean pooling, L2 normalization, 384 dims, max_length=512
+    """
+
+    def __init__(
+        self,
+        model_name: str = PINNED_E5_MODEL,
+        *,
+        revision: str = PINNED_E5_REVISION,
+        local_files_only: bool = True,
+        cache_size: int = 256,
+    ) -> None:
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+        self.model_name = model_name
+        self.revision = revision
+        self._torch = torch
+        self._lock = threading.Lock()
+        self._cache: OrderedDict[str, list[float]] = OrderedDict()
+        self._cache_size = max(1, cache_size)
+
+        load_kwargs: dict[str, Any] = {"revision": revision, "local_files_only": local_files_only}
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name, **load_kwargs)
+        self.model = AutoModel.from_pretrained(model_name, **load_kwargs)
+        self.model.eval()
+
+    def encode_query(self, query: str) -> list[float]:
+        key = query.strip()
+        if not key:
+            raise ValueError("query must be non-empty")
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache.move_to_end(key)
+                return cached
+
+        torch = self._torch
+        formatted = f"query: {key}"
+        tokens = self.tokenizer(
+            [formatted],
+            padding=True,
+            truncation=True,
+            max_length=512,
+            return_tensors="pt",
+        )
+        with torch.no_grad():
+            outputs = self.model(**tokens)
+            hidden = outputs.last_hidden_state
+            mask = tokens["attention_mask"].unsqueeze(-1).expand(hidden.size()).float()
+            pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
+            vec = torch.nn.functional.normalize(pooled, p=2, dim=1)[0].cpu().tolist()
+
+        with self._lock:
+            self._cache[key] = vec
+            if len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
+        return vec
+
+
+def _pgvector_literal(vec: Sequence[float]) -> str:
+    return "[" + ",".join(f"{float(x):.7f}" for x in vec) + "]"
+
+
+class R1DenseRetriever:
+    """Fast exact-cosine dense retriever against serving.research_fast (~60-150 ms)."""
+
+    def __init__(
+        self,
+        connect_fn: Callable[[], Any],
+        encoder: Any,
+        passages_by_id: Mapping[str, Mapping[str, Any]],
+        *,
+        include_educational: bool = False,
+        include_temporary: bool = True,
+    ) -> None:
+        self.connect_fn = connect_fn
+        self.encoder = encoder
+        self.passages_by_id = passages_by_id
+        self.include_educational = include_educational
+        self.include_temporary = include_temporary
+
+    def search(
+        self,
+        query: str,
+        *,
+        top_k: int = 30,
+        filters: RetrievalFilters | None = None,
+    ) -> list[dict[str, Any]]:
+        if not query or not query.strip():
+            return []
+        vec_lit = _pgvector_literal(self.encoder.encode_query(query))
+        clauses = ["TRUE"]
+        if not self.include_educational:
+            clauses.append("evidence_role <> 'educational'")
+        if not self.include_temporary:
+            clauses.append("NOT temporary")
+        pool = max(top_k * 3, 60) if filters else top_k
+        sql = f"""
+            SELECT chunk_id, 1 - (embedding <=> %s::vector) AS cosine_score
+            FROM serving.research_fast
+            WHERE {' AND '.join(clauses)}
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+        """
+        with self.connect_fn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql, (vec_lit, vec_lit, pool))
+                rows = cur.fetchall()
+
+        results: list[dict[str, Any]] = []
+        for chunk_id, cos in rows:
+            base = self.passages_by_id.get(str(chunk_id))
+            if not base:
+                continue
+            item = dict(base)
+            item["cosine_score"] = float(cos)
+            item["score"] = float(cos)
+            item["retrieval_method"] = "dense_e5"
+            results.append(item)
+
+        if filters:
+            results = filter_passages(results, filters)
+        return results[:top_k]
+
+
+class R1HybridRetriever:
+    """Hybrid BM25 + E5-small Dense RRF retriever over R1 with DZ priority boost.
+
+    Gracefully falls back to BM25-only when no dense retriever is configured.
+    """
+
+    def __init__(
+        self,
+        passages: Sequence[dict[str, Any]],
+        *,
+        dense_retriever: R1DenseRetriever | None = None,
+        k1: float = 1.5,
+        b: float = 0.75,
+        rrf_k: int = 60,
+        preferred_country: str = "DZ",
+        jurisdiction_boost: float = 0.03,
+    ) -> None:
+        self.bm25 = R1BM25Retriever(
+            passages,
+            k1=k1,
+            b=b,
+            preferred_country=preferred_country,
+            jurisdiction_boost=jurisdiction_boost,
+        )
+        self.dense = dense_retriever
+        self.rrf_k = rrf_k
+        self.preferred_country = preferred_country
+        self.jurisdiction_boost = jurisdiction_boost
+
+    @property
+    def mode(self) -> str:
+        return "hybrid_e5_bm25" if self.dense is not None else "bm25_only"
+
+    def search(
+        self,
+        queries: Sequence[str],
+        *,
+        original_query: str | None = None,
+        query_language: str | None = None,
+        top_k: int = 6,
+        candidate_k: int = 40,
+        filters: RetrievalFilters | None = None,
+    ) -> list[dict[str, Any]]:
+        dense_query = (original_query or (queries[0] if queries else "")).strip()
+
+        # R1 has only 132 searchable Arabic passages (89 from one obesity guide).
+        # For Arabic queries, use multilingual E5 dense retrieval across AR/FR/EN directly
+        # so Arabic BM25 does not drown out French/English clinical guidelines.
+        if query_language == "ar" and self.dense is not None:
+            dense_hits = self.dense.search(dense_query, top_k=candidate_k, filters=filters)
+            for h in dense_hits:
+                h["bm25_score"] = 0.0
+            dense_hits = deduplicate_passages(dense_hits)
+            dense_hits = apply_jurisdiction_priority(
+                dense_hits,
+                preferred_country=self.preferred_country,
+                boost=self.jurisdiction_boost,
+            )
+            return dense_hits[:top_k]
+
+        bm25_hits = self.bm25.search(queries, top_k=candidate_k, candidate_k=candidate_k, filters=filters)
+        for h in bm25_hits:
+            h["bm25_score"] = float(h.get("score", 0.0))
+
+        if self.dense is None:
+            return bm25_hits[:top_k]
+
+        dense_hits = self.dense.search(dense_query, top_k=candidate_k, filters=filters)
+
+        rankings: dict[str, Sequence[Mapping[str, Any]]] = {}
+        if dense_hits:
+            rankings["dense"] = dense_hits
+        if bm25_hits:
+            rankings["bm25"] = bm25_hits
+        if not rankings:
+            return []
+
+        bm25_by_id = {str(h["chunk_id"]): float(h.get("bm25_score", 0.0)) for h in bm25_hits}
+        dense_by_id = {str(h["chunk_id"]): float(h.get("cosine_score", 0.0)) for h in dense_hits}
+
+        fused = reciprocal_rank_fusion(rankings, k=self.rrf_k, top_k=candidate_k)
+        for item in fused:
+            cid = str(item["chunk_id"])
+            item["bm25_score"] = bm25_by_id.get(cid, 0.0)
+            item["cosine_score"] = dense_by_id.get(cid, 0.0)
+
+        fused = deduplicate_passages(fused)
+        fused = apply_jurisdiction_priority(
+            fused,
+            preferred_country=self.preferred_country,
+            boost=self.jurisdiction_boost,
+        )
+        return fused[:top_k]

@@ -29,7 +29,11 @@ import psycopg
 
 from query_processing import get_retrieval_query_variants, process_query
 from retrieval.r1 import (
-    R1BM25Retriever,
+    PINNED_E5_MODEL,
+    PINNED_E5_REVISION,
+    R1DenseRetriever,
+    R1HybridRetriever,
+    R1QueryEncoder,
     build_verification_evidence,
     convert_c_labels_to_dalil,
     extract_year,
@@ -45,6 +49,13 @@ BOOT = time.time()
 DIAGNOSTIC_RE = re.compile(
     r"(diagnose my|what disease|what condition|does my patient have|quelle maladie|mon patient a|"
     r"diagnostic de mon|ما المرض|شخص حالة|تشخيص حالة)",
+    re.IGNORECASE,
+)
+SEMANTIC_REFUSAL_RE = re.compile(
+    r"(provided evidence passages do not contain|passages do not contain|passages do not provide|"
+    r"do not contain enough information|does not contain information|not enough evidence in the provided|"
+    r"les passages fournis ne contiennent pas|ne contiennent pas d['’]informations|"
+    r"aucune information .* dans les passages|لا تحتوي المقاطع|لا تتضمن المقاطع|لا توجد معلومات كافية)",
     re.IGNORECASE,
 )
 
@@ -145,8 +156,9 @@ class NLPServiceState:
         self.include_educational = include_educational
         self.documents: list[dict[str, Any]] = []
         self.documents_by_id: dict[str, dict[str, Any]] = {}
-        self.retriever: R1BM25Retriever | None = None
+        self.retriever: R1HybridRetriever | None = None
         self.passage_count = 0
+        self.dense_enabled = False
         self.load()
 
     def connect(self):
@@ -168,7 +180,24 @@ class NLPServiceState:
                 include_temporary=True,
             )
         self.passage_count = len(passages)
-        self.retriever = R1BM25Retriever(passages)
+        passages_by_id = {str(p["chunk_id"]): p for p in passages}
+
+        dense_retriever: R1DenseRetriever | None = None
+        if os.environ.get("MEDQUERY_DISABLE_DENSE", "0") != "1":
+            try:
+                encoder = R1QueryEncoder(local_files_only=True)
+                dense_retriever = R1DenseRetriever(
+                    self.connect,
+                    encoder,
+                    passages_by_id,
+                    include_educational=self.include_educational,
+                    include_temporary=True,
+                )
+                self.dense_enabled = True
+            except Exception as exc:
+                print(f"[nlp-api] Dense E5-small unavailable ({exc}); falling back to BM25-only", flush=True)
+
+        self.retriever = R1HybridRetriever(passages, dense_retriever=dense_retriever)
         dt = time.perf_counter() - t0
         mode_label = (
             self.llm_worker_url
@@ -178,7 +207,7 @@ class NLPServiceState:
         print(
             f"[nlp-api] Loaded R1 serving layer in {dt:.2f}s: "
             f"{len(self.documents)} documents, {self.passage_count} searchable passages "
-            f"(include_educational={self.include_educational}, llm={mode_label})",
+            f"(retrieval={self.retriever.mode}, include_educational={self.include_educational}, llm={mode_label})",
             flush=True,
         )
 
@@ -188,7 +217,7 @@ class NLPServiceState:
         elif self.openrouter_key:
             gen_mode, endpoint = "openrouter", f"openrouter ({self.openrouter_model})"
         else:
-            gen_mode, endpoint = "extractive_no_gpu", "local R1 BM25 + verify_response (no GPU worker attached)"
+            gen_mode, endpoint = "extractive_no_gpu", "local R1 hybrid + verify_response (no GPU worker attached)"
         return {
             "api_version": API_VERSION,
             "service": "medquery-nlp-api",
@@ -196,6 +225,8 @@ class NLPServiceState:
             "nlp": {
                 "state": "ok",
                 "generation_mode": gen_mode,
+                "retrieval_mode": self.retriever.mode if self.retriever else "unavailable",
+                "embedding_model": f"{PINNED_E5_MODEL}@{PINNED_E5_REVISION[:8]}" if self.dense_enabled else None,
                 "model": self.openrouter_model if self.openrouter_key and not self.llm_worker_url else "Qwen/Qwen3.5-9B",
                 "endpoint": endpoint,
             },
@@ -367,7 +398,7 @@ class NLPServiceState:
         raw = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         # Strip any residual thinking block if provider ignores reasoning=none
         cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
-        if not cleaned or cleaned == "ABSTAIN" or cleaned.startswith("ABSTAIN"):
+        if not cleaned or cleaned == "ABSTAIN" or cleaned.startswith("ABSTAIN") or SEMANTIC_REFUSAL_RE.search(cleaned):
             return {"answer": "ABSTAIN", "citations": [], "abstained": True}
         valid_ids = {e["citation_id"] for e in evidence}
         found = []
@@ -413,13 +444,22 @@ class NLPServiceState:
                 "latency_ms": int((time.perf_counter() - t0) * 1000),
             }
 
-        # 2. R1 Retrieval
+        # 2. R1 Hybrid Retrieval (Dense E5-small + BM25 via RRF + DZ boost; Dense-first for AR)
         variants = get_retrieval_query_variants(processed)
         search_queries = variants.get("all") or [question]
         assert self.retriever is not None
-        hits = self.retriever.search(search_queries, top_k=5, candidate_k=40)
+        hits = self.retriever.search(
+            search_queries,
+            original_query=question,
+            query_language=processed_dict.get("language"),
+            top_k=6,
+            candidate_k=40,
+        )
 
-        # Evidence-sufficiency gate: require both BM25 score floor and distinctive-term coverage
+        # Evidence-sufficiency gate:
+        # - In hybrid E5+BM25 mode, accept passages meeting cosine floor (supports cross-language AR->FR/EN!)
+        #   or strong lexical BM25 match.
+        # - In BM25-only fallback, require BM25 floor + distinctive-term overlap.
         generic = {
             "what", "which", "when", "where", "how", "does", "for", "with", "from", "that", "this", "the", "and",
             "are", "after", "before", "initial", "first", "line", "treatment", "therapy", "management", "patient",
@@ -432,10 +472,14 @@ class NLPServiceState:
             return "".join(c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c))
 
         q_tokens = [t for t in re.findall(r"[a-z\u0600-\u06ff]{3,}", _fold(question)) if t not in generic]
-        min_score = 2.5 if processed_dict.get("language") == "ar" else 4.0
+        min_bm25 = 2.5 if processed_dict.get("language") == "ar" else 4.0
+        min_cosine = float(os.environ.get("MEDQUERY_MIN_COSINE", "0.80"))
 
         def _is_sufficient(hit: dict[str, Any]) -> bool:
-            if float(hit.get("score", 0.0)) < min_score:
+            if self.dense_enabled and float(hit.get("cosine_score", 0.0)) >= min_cosine:
+                return True
+            bm25_s = float(hit.get("bm25_score", hit.get("score", 0.0)))
+            if bm25_s < min_bm25:
                 return False
             if not q_tokens:
                 return True
@@ -546,6 +590,8 @@ class NLPServiceState:
         converted_text, dalil_citations = convert_c_labels_to_dalil(answer_c, evidence, hits)
         cards = [{"text": block.strip()} for block in converted_text.split("\n\n") if block.strip()]
         caveats = list(verdict.get("caveats", []))
+        if resp_lang == "ar" and dalil_citations and any(c.get("language") != "ar" for c in dalil_citations):
+            caveats.append("ملاحظة: اعتمدت الإجابة على مراجع طبية بالفرنسية أو الإنجليزية لندرة المصادر العربية في المجموعة الحالية.")
         if generation_mode == "extractive_no_gpu":
             caveats.append("Local CPU preview mode: showing verbatim retrieved R1 excerpts (no Qwen GPU worker connected).")
 
@@ -559,6 +605,7 @@ class NLPServiceState:
             "caveats": caveats,
             "safety_flags": verdict.get("safety_flags", []),
             "generation_mode": generation_mode,
+            "retrieval_mode": self.retriever.mode,
             "latency_ms": latency_ms,
         }
 

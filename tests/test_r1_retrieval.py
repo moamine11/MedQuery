@@ -2,6 +2,7 @@ import unittest
 
 from retrieval.r1 import (
     R1BM25Retriever,
+    R1HybridRetriever,
     build_verification_evidence,
     convert_c_labels_to_dalil,
     infer_country,
@@ -77,6 +78,48 @@ class TestR1RetrievalAdapter(unittest.TestCase):
         self.assertEqual(len(dalil_cites), 1)
         self.assertEqual(dalil_cites[0]["page"], 12)
         self.assertEqual(dalil_cites[0]["highlight"]["bbox"], [10.0, 20.0, 300.0, 40.0])
+
+    def test_hybrid_rrf_fuses_dense_and_bm25_cross_language(self):
+        p_fr = map_r1_row_to_passage({
+            "chunk_id": "c-fr-hta",
+            "asset_sha256": "b" * 64,
+            "digest": "d2",
+            "language": "fr",
+            "retrieval_text": "Chez l'adulte hypertendu, les diurétiques thiazidiques ou IEC sont recommandés en première intention.",
+            "title": "Protocole HTA Algérie",
+            "publisher": "Ministère de la Santé (Algérie)",
+            "evidence_role": "clinical_candidate",
+            "spans": [{"physical_page": 5, "bbox": [0, 0, 100, 20]}],
+            "source_type": "clinical_protocols_ministry_directives",
+        })
+        p_en = map_r1_row_to_passage({
+            "chunk_id": "c-en-asthma",
+            "asset_sha256": "c" * 64,
+            "digest": "d3",
+            "language": "en",
+            "retrieval_text": "Inhaled corticosteroids are first-line controller therapy for persistent asthma.",
+            "title": "GINA Asthma",
+            "publisher": "GINA",
+            "evidence_role": "clinical_candidate",
+            "spans": [{"physical_page": 18, "bbox": [0, 0, 100, 20]}],
+            "source_type": "therapeutic_guidelines",
+        })
+
+        class FakeDense:
+            def search(self, query, *, top_k=30, filters=None):
+                hit = dict(p_fr)
+                hit["cosine_score"] = 0.89
+                hit["score"] = 0.89
+                return [hit]
+
+        hybrid = R1HybridRetriever([p_fr, p_en], dense_retriever=FakeDense())
+        self.assertEqual(hybrid.mode, "hybrid_e5_bm25")
+        # Arabic query has 0 BM25 overlap with French text, yet Dense E5 rescues it!
+        hits = hybrid.search(["ما هو علاج ارتفاع ضغط الدم؟"], original_query="ما هو علاج ارتفاع ضغط الدم؟", top_k=3)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["chunk_id"], "c-fr-hta")
+        self.assertAlmostEqual(hits[0]["cosine_score"], 0.89)
+        self.assertEqual(hits[0]["issuer_country_code"], "DZ")
 
 
 if __name__ == "__main__":
