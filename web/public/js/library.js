@@ -5,9 +5,14 @@ import { api } from './api.js';
 import { setUrl } from './router.js';
 
 const KEYS = ['category', 'specialty', 'language', 'country', 'year', 'status'];
+const tr = (prefix, v) => {
+  const k = `${prefix}.${v}`;
+  const out = t(k);
+  return out === k ? String(v || '').replace(/_/g, ' ') : out;
+};
 export const label = (key, v) => ({
-  category: () => t(`cat.${v}`), specialty: () => t(`sp.${v}`), language: () => t(`lang.${v}`),
-  country: () => t(`country.${v}`), status: () => t(`st.${v}`), year: () => v,
+  category: () => tr('cat', v), specialty: () => tr('sp', v), language: () => tr('lang', v),
+  country: () => tr('country', v), status: () => tr('st', v), year: () => v,
 }[key] || (() => v))();
 
 export function docCard(d, i) {
@@ -16,7 +21,7 @@ export function docCard(d, i) {
     <article class="doc-card spot ${old ? 'is-old' : ''}" style="--i:${i}">
       <div class="doc-top">
         <div class="doc-cats">${d.categories.map((c) => `<span class="cat cat-${c}">${esc(label('category', c))}</span>`).join('')}</div>
-        <span class="badge ${old ? 'badge-warn' : 'badge-ok'}">${icon(old ? 'history' : 'check')}${esc(t(old ? 'lib.superseded' : 'lib.current'))}</span>
+        <span class="badge ${old ? 'badge-warn' : 'badge-ok'}">${icon(old ? 'history' : 'check')}${esc(t(old ? 'lib.superseded' : 'lib.current'))}</span>${d.temporary ? `<span class="badge badge-warn">${esc(t('lib.temporary'))}</span>` : ''}
       </div>
       <h3 class="doc-title" dir="auto" lang="${esc(d.language)}"><a class="doc-link" data-link href="/documents/${esc(d.id)}">${esc(d.title)}</a></h3>
       <dl class="doc-meta">

@@ -55,7 +55,8 @@ SEMANTIC_REFUSAL_RE = re.compile(
     r"(provided evidence passages do not contain|passages do not contain|passages do not provide|"
     r"do not contain enough information|does not contain information|not enough evidence in the provided|"
     r"les passages fournis ne contiennent pas|ne contiennent pas d['’]informations|"
-    r"aucune information .* dans les passages|لا تحتوي المقاطع|لا تتضمن المقاطع|لا توجد معلومات كافية)",
+    r"aucune information .* dans les passages|لا تحتوي المقاطع|لا تتضمن المقاطع|لا تحتوي النصوص|"
+    r"لا تتضمن النصوص|لا توجد معلومات كافية)",
     re.IGNORECASE,
 )
 
@@ -292,74 +293,122 @@ class NLPServiceState:
             "facets": facets,
         }
 
-    def get_document(self, doc_id: str, max_pages: int = 80) -> dict[str, Any] | None:
+    def _build_page_blocks(
+        self,
+        src_text: str | None,
+        page_chunks: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        blocks: list[dict[str, Any]] = []
+        if page_chunks:
+            for ch in page_chunks:
+                if ch["section"]:
+                    blocks.append({"t": "h3", "text": ch["section"]})
+                blocks.append({"t": "p", "a": ch["anchor"], "text": ch["text"]})
+        else:
+            paras = [p.strip() for p in re.split(r"\n{2,}", src_text or "") if p.strip()]
+            for para in paras[:30]:
+                blocks.append({"t": "p", "text": para[:2000]})
+        if not blocks:
+            blocks.append({"t": "note", "text": "(Page text unavailable in R1 extraction)"})
+        return blocks
+
+    def _fetch_chunks_by_page(self, cur, doc_id: str, page_nos: list[int] | None = None) -> tuple[dict[int, list[dict[str, Any]]], list[dict[str, Any]]]:
+        cur.execute(
+            """
+            SELECT chunk_id, retrieval_text, section_label, heading, spans
+            FROM serving.research_fast
+            WHERE asset_sha256 = %s
+            ORDER BY ordinal NULLS LAST, chunk_id
+            """,
+            (doc_id,),
+        )
+        chunks_by_page: dict[int, list[dict[str, Any]]] = {}
+        sections: list[dict[str, Any]] = []
+        seen_sections: set[tuple[str, int]] = set()
+        want_set = set(page_nos) if page_nos is not None else None
+        for cid, rtext, slabel, heading, spans in cur.fetchall():
+            sp_list = spans if isinstance(spans, list) else []
+            pno = int(sp_list[0]["physical_page"]) if sp_list and sp_list[0].get("physical_page") else 1
+            if want_set is None or pno in want_set:
+                chunks_by_page.setdefault(pno, []).append({
+                    "anchor": f"c-{str(cid)[:16]}",
+                    "text": rtext or "",
+                    "section": slabel or heading,
+                })
+            sec_title = heading or slabel
+            if sec_title and (sec_title, pno) not in seen_sections and len(sections) < 80:
+                seen_sections.add((sec_title, pno))
+                sections.append({"id": slabel or str(len(sections) + 1), "title": sec_title[:90], "page": pno})
+        return chunks_by_page, sections
+
+    def get_document(self, doc_id: str, target_page: int | None = None, window: int = 12) -> dict[str, Any] | None:
         doc = self.documents_by_id.get(doc_id)
         if not doc:
             return None
 
         pages: list[dict[str, Any]] = []
-        sections: list[dict[str, Any]] = []
-        seen_sections: set[tuple[str, int]] = set()
+        page_numbers: list[int] = []
 
         with self.connect() as conn:
             with conn.cursor() as cur:
-                # Fetch research chunk anchors on this document so ?hl=c-<id> highlights exact passages
                 cur.execute(
-                    """
-                    SELECT chunk_id, retrieval_text, section_label, heading, spans
-                    FROM serving.research_fast
-                    WHERE asset_sha256 = %s
-                    ORDER BY ordinal NULLS LAST, chunk_id
-                    """,
+                    "SELECT page_no FROM corpus.pages WHERE sha = %s ORDER BY page_no ASC",
                     (doc_id,),
                 )
-                chunks_by_page: dict[int, list[dict[str, Any]]] = {}
-                for cid, rtext, slabel, heading, spans in cur.fetchall():
-                    sp_list = spans if isinstance(spans, list) else []
-                    pno = int(sp_list[0]["physical_page"]) if sp_list and sp_list[0].get("physical_page") else 1
-                    chunks_by_page.setdefault(pno, []).append({
-                        "anchor": f"c-{str(cid)[:16]}",
-                        "text": rtext or "",
-                        "section": slabel or heading,
-                    })
-                    sec_title = heading or slabel
-                    if sec_title and (sec_title, pno) not in seen_sections and len(sections) < 60:
-                        seen_sections.add((sec_title, pno))
-                        sections.append({"id": slabel or str(len(sections) + 1), "title": sec_title[:90], "page": pno})
-
-                cur.execute(
-                    """
-                    SELECT page_no, payload->>'source_text'
-                    FROM corpus.pages
-                    WHERE sha = %s
-                    ORDER BY page_no ASC
-                    LIMIT %s
-                    """,
-                    (doc_id, max_pages),
-                )
-                for pno, src_text in cur.fetchall():
-                    blocks: list[dict[str, Any]] = []
-                    page_chunks = chunks_by_page.get(int(pno), [])
-                    if page_chunks:
-                        for ch in page_chunks:
-                            if ch["section"]:
-                                blocks.append({"t": "h3", "text": ch["section"]})
-                            blocks.append({"t": "p", "a": ch["anchor"], "text": ch["text"]})
+                page_numbers = [int(r[0]) for r in cur.fetchall()]
+                if page_numbers:
+                    if target_page and target_page in page_numbers:
+                        pos = page_numbers.index(target_page)
+                        start = max(0, pos - window // 2)
+                        selected = page_numbers[start : start + window]
                     else:
-                        paras = [p.strip() for p in re.split(r"\n{2,}", src_text or "") if p.strip()]
-                        for para in paras[:25]:
-                            blocks.append({"t": "p", "text": para[:2000]})
-                    if not blocks:
-                        blocks.append({"t": "note", "text": "(Page text unavailable in R1 extraction)"})
-                    pages.append({"n": int(pno), "blocks": blocks})
+                        selected = page_numbers[:window]
+                else:
+                    selected = []
+
+                chunks_by_page, sections = self._fetch_chunks_by_page(cur, doc_id, page_nos=selected)
+
+                if selected:
+                    cur.execute(
+                        """
+                        SELECT page_no, payload->>'source_text'
+                        FROM corpus.pages
+                        WHERE sha = %s AND page_no = ANY(%s)
+                        ORDER BY page_no ASC
+                        """,
+                        (doc_id, selected),
+                    )
+                    for pno, src_text in cur.fetchall():
+                        blocks = self._build_page_blocks(src_text, chunks_by_page.get(int(pno), []))
+                        pages.append({"n": int(pno), "blocks": blocks})
 
         return {
             "api_version": API_VERSION,
             "document": {
                 **doc,
                 "sections": sections,
+                "page_numbers": page_numbers,
                 "pages": pages,
             },
+        }
+
+    def get_document_page(self, doc_id: str, page_no: int) -> dict[str, Any] | None:
+        if doc_id not in self.documents_by_id:
+            return None
+        with self.connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT payload->>'source_text' FROM corpus.pages WHERE sha = %s AND page_no = %s",
+                    (doc_id, page_no),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                chunks_by_page, _ = self._fetch_chunks_by_page(cur, doc_id, page_nos=[page_no])
+                blocks = self._build_page_blocks(row[0], chunks_by_page.get(page_no, []))
+        return {
+            "api_version": API_VERSION,
+            "page": {"n": int(page_no), "blocks": blocks},
         }
 
     def _call_llm_worker(self, question: str, lang: str, evidence: list[dict[str, Any]]) -> dict[str, Any]:
@@ -634,9 +683,19 @@ def make_handler(state: NLPServiceState):
                 return self._send(200, state.status())
             if path == "/v1/documents":
                 return self._send(200, state.search_documents(parse_qs(parsed.query)))
+            m_pg = re.fullmatch(r"/v1/documents/([a-f0-9]{64})/pages/(\d{1,5})", path)
+            if m_pg:
+                pg = state.get_document_page(m_pg.group(1), int(m_pg.group(2)))
+                if not pg:
+                    return self._send(404, {"error": {"code": "PAGE_NOT_FOUND", "message": "Page not found."}})
+                return self._send(200, pg)
             m = re.fullmatch(r"/v1/documents/([a-f0-9]{64})", path)
             if m:
-                doc = state.get_document(m.group(1))
+                qs = parse_qs(parsed.query)
+                target_page = None
+                if qs.get("page") and qs["page"][0].isdigit():
+                    target_page = int(qs["page"][0])
+                doc = state.get_document(m.group(1), target_page=target_page)
                 if not doc:
                     return self._send(404, {"error": {"code": "DOCUMENT_NOT_FOUND", "message": "Document not found."}})
                 return self._send(200, doc)

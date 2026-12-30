@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DOCUMENTS, getDocument, searchDocuments, meta, passageCount } from './mock/documents.js';
 import { answer } from './mock/nlp.js';
 import { listCalculators, calculate, verifyRegistry } from './mock/calculators.js';
+import { createSessionStore } from './sessions.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC = join(ROOT, 'public');
@@ -49,13 +50,11 @@ const SECURITY = {
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 
-// ---------- demo session state (in memory; prototype only, SRS CHAT-03) ----------
-const sessions = new Map();
-const MAX_SESSIONS = 5000;
-const MAX_CONVERSATIONS = 30;
-const MAX_MESSAGES = 80;
+// ---------- persistent session store (built-in node:sqlite, SRS CHAT-03) ----------
+const store = createSessionStore();
+console.log('[dalil] session store', JSON.stringify({ persistent: store.persistent, path: store.path }));
 
-function session(req, res) {
+function sessionId(req, res) {
   const m = /(?:^|;\s*)dalil_sid=([a-f0-9]{32})/.exec(req.headers.cookie || '');
   let id = m && m[1];
   if (!id) {
@@ -63,13 +62,7 @@ function session(req, res) {
     const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
     res.setHeader('set-cookie', `dalil_sid=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`);
   }
-  let s = sessions.get(id);
-  if (!s) {
-    if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
-    s = { conversations: new Map() };
-  } else sessions.delete(id);
-  sessions.set(id, s); // re-insert keeps the Map in LRU order
-  return s;
+  return id;
 }
 
 // ---------- tiny per-IP rate limiter ----------
@@ -158,11 +151,26 @@ async function api(req, res, url) {
     }
     return send(res, 200, { api_version: API_VERSION, ...searchDocuments(url.searchParams) });
   }
+  let mPg = /^\/documents\/([\w-]{1,64})\/pages\/(\d{1,5})$/.exec(path);
+  if (mPg && method === 'GET') {
+    if (NLP_API_URL) {
+      try {
+        const up = await proxyNlp(`/v1/documents/${encodeURIComponent(mPg[1])}/pages/${mPg[2]}`, { timeout: 10000 });
+        return send(res, up.status, up.data);
+      } catch {
+        return fail(res, 503, 'INDEX_UNAVAILABLE', 'Could not reach the local R1 document service.');
+      }
+    }
+    const d = getDocument(mPg[1]);
+    const pg = d?.pages?.find((p) => p.n === Number(mPg[2]));
+    if (!pg) return fail(res, 404, 'PAGE_NOT_FOUND', 'Page not found.');
+    return send(res, 200, { api_version: API_VERSION, page: pg });
+  }
   let m = /^\/documents\/([\w-]{1,64})$/.exec(path);
   if (m && method === 'GET') {
     if (NLP_API_URL) {
       try {
-        const up = await proxyNlp(`/v1/documents/${encodeURIComponent(m[1])}`, { timeout: 10000 });
+        const up = await proxyNlp(`/v1/documents/${encodeURIComponent(m[1])}${url.search}`, { timeout: 10000 });
         return send(res, up.status, up.data);
       } catch {
         return fail(res, 503, 'INDEX_UNAVAILABLE', 'Could not reach the local R1 document service.');
@@ -170,7 +178,7 @@ async function api(req, res, url) {
     }
     const d = getDocument(m[1]);
     if (!d) return fail(res, 404, 'DOCUMENT_NOT_FOUND', 'No document with this id in the local index.');
-    const body = { api_version: API_VERSION, document: { ...meta(d), sections: d.sections, pages: d.asset.available ? d.pages : [] } };
+    const body = { api_version: API_VERSION, document: { ...meta(d), sections: d.sections, page_numbers: d.pages.map((p) => p.n), pages: d.asset.available ? d.pages : [] } };
     return send(res, 200, body);
   }
 
@@ -182,17 +190,15 @@ async function api(req, res, url) {
     if (!question) return fail(res, 400, 'EMPTY_QUESTION', 'A question is required.');
     if (question.length > 1000) return fail(res, 400, 'QUESTION_TOO_LONG', 'Questions are limited to 1000 characters.');
     const lang = ['en', 'fr', 'ar'].includes(body.lang) ? body.lang : 'en';
-    const s = session(req, res);
+    const sid = sessionId(req, res);
 
     if (sc === 'index_down') { await sleep(500); return fail(res, 503, 'INDEX_UNAVAILABLE', 'The local document index is not available.', { index_state: 'unavailable' }); }
     if (sc === 'error') { await sleep(800); return fail(res, 502, 'NLP_SERVICE_ERROR', 'The answer service returned an error.'); }
 
-    let conv = typeof body.conversation_id === 'string' ? s.conversations.get(body.conversation_id) : null;
+    let conv = typeof body.conversation_id === 'string' ? store.get(sid, body.conversation_id) : null;
     if (!conv) {
-      if (s.conversations.size >= MAX_CONVERSATIONS) s.conversations.delete(s.conversations.keys().next().value);
       const id = `c-${randomBytes(6).toString('hex')}`;
-      conv = { id, title: question.length > 60 ? `${question.slice(0, 57)}…` : question, created_at: new Date().toISOString(), messages: [], topic: null };
-      s.conversations.set(id, conv);
+      conv = { id, title: question.length > 60 ? `${question.slice(0, 57)}…` : question, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), messages: [], topic: null };
     }
 
     let response;
@@ -229,24 +235,27 @@ async function api(req, res, url) {
     const now = new Date().toISOString();
     conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'user', text: question, at: now });
     conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'assistant', at: now, response });
-    if (conv.messages.length > MAX_MESSAGES) conv.messages.splice(0, conv.messages.length - MAX_MESSAGES);
     conv.updated_at = now;
+    store.save(sid, conv);
     return send(res, 200, { api_version: API_VERSION, conversation_id: conv.id, index_state: indexState(sc), ...response });
   }
 
   if (path === '/conversations' && method === 'GET') {
-    const s = session(req, res);
-    const list = [...s.conversations.values()].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
-      .map(({ id, title, created_at, updated_at, messages }) => ({ id, title, created_at, updated_at, message_count: messages.length }));
-    return send(res, 200, { api_version: API_VERSION, conversations: list });
+    const sid = sessionId(req, res);
+    return send(res, 200, { api_version: API_VERSION, conversations: store.list(sid) });
   }
   m = /^\/conversations\/(c-[a-f0-9]{12})$/.exec(path);
   if (m) {
-    const s = session(req, res);
-    const conv = s.conversations.get(m[1]);
-    if (!conv) return fail(res, 404, 'CONVERSATION_NOT_FOUND', 'This conversation no longer exists in the demo session.');
-    if (method === 'GET') return send(res, 200, { api_version: API_VERSION, conversation: { id: conv.id, title: conv.title, created_at: conv.created_at, messages: conv.messages } });
-    if (method === 'DELETE') { s.conversations.delete(conv.id); return send(res, 200, { api_version: API_VERSION, deleted: conv.id }); }
+    const sid = sessionId(req, res);
+    if (method === 'GET') {
+      const conv = store.get(sid, m[1]);
+      if (!conv) return fail(res, 404, 'CONVERSATION_NOT_FOUND', 'This conversation no longer exists in the session.');
+      return send(res, 200, { api_version: API_VERSION, conversation: { id: conv.id, title: conv.title, created_at: conv.created_at, messages: conv.messages } });
+    }
+    if (method === 'DELETE') {
+      if (!store.remove(sid, m[1])) return fail(res, 404, 'CONVERSATION_NOT_FOUND', 'This conversation no longer exists in the session.');
+      return send(res, 200, { api_version: API_VERSION, deleted: m[1] });
+    }
   }
 
   if (path === '/calculators' && method === 'GET') {

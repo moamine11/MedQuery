@@ -11,6 +11,9 @@ export function mount(root, [id], query) {
   const citeN = query.get('cite');
   const from = (query.get('from') || '').match(/^\/chat\/c-[a-f0-9]{12}$/) ? query.get('from') : null;
   let doc = null; let idx = 0; let alive = true;
+  let pageNums = [];
+  const pageCache = new Map();
+  let pageReqSeq = 0;
   let zoom = Math.min(160, Math.max(70, Number(localStorage.getItem('dalil.zoom')) || 100));
 
   const backHref = from || '/library';
@@ -27,10 +30,16 @@ export function mount(root, [id], query) {
 
   async function load() {
     try {
-      const r = await api(`/documents/${encodeURIComponent(id)}`, { timeout: 8000 });
+      const qs = want ? `?page=${encodeURIComponent(String(want))}` : '';
+      const r = await api(`/documents/${encodeURIComponent(id)}${qs}`, { timeout: 10000 });
       if (!alive) return;
       doc = r.document;
-      if (!doc.asset.available) return renderRestricted();
+      pageCache.clear();
+      for (const p of (doc.pages || [])) pageCache.set(p.n, p);
+      pageNums = Array.isArray(doc.page_numbers) && doc.page_numbers.length
+        ? doc.page_numbers
+        : (doc.pages || []).map((p) => p.n);
+      if (!doc.asset.available || !pageNums.length) return renderRestricted();
       renderDoc();
     } catch (err) {
       if (!alive) return;
@@ -57,7 +66,7 @@ export function mount(root, [id], query) {
       <header class="viewer-head">
         <a class="back" data-link href="${esc(backHref)}">${icon('back', 'flip')}<span>${esc(backLabel)}</span></a>
         <div class="vh-main">
-          <div class="vh-badges">${statusBadge(doc)}${doc.categories.map((c) => `<span class="cat">${esc(label('category', c))}</span>`).join('')}</div>
+          <div class="vh-badges">${statusBadge(doc)}${doc.temporary ? `<span class="badge badge-warn">${icon('history')}${esc(t('lib.temporary'))}</span>` : ''}${doc.categories.map((c) => `<span class="cat">${esc(label('category', c))}</span>`).join('')}</div>
           <h1 class="vh-title" dir="auto" lang="${esc(doc.language)}">${esc(doc.title)}</h1>
           <p class="vh-sub" dir="auto">${esc(doc.publisher)} · ${esc(doc.edition)}</p>
         </div>
@@ -118,11 +127,11 @@ export function mount(root, [id], query) {
   }
 
   function renderDoc() {
-    idx = Math.max(0, doc.pages.findIndex((p) => p.n === want));
+    idx = Math.max(0, pageNums.indexOf(want));
     let missing = false;
-    if (want && !doc.pages.some((p) => p.n === want)) {
+    if (want && !pageNums.includes(want)) {
       missing = true;
-      idx = doc.pages.reduce((best, p, i) => (Math.abs(p.n - want) < Math.abs(doc.pages[best].n - want) ? i : best), 0);
+      idx = pageNums.reduce((best, n, i) => (Math.abs(n - want) < Math.abs(pageNums[best] - want) ? i : best), 0);
     }
     root.innerHTML = `
       <section class="viewer">
@@ -138,7 +147,7 @@ export function mount(root, [id], query) {
             <div class="reader-bar" role="toolbar" aria-label="${esc(t('doc.goto'))}">
               <button class="icon-btn" type="button" data-act="prev" aria-label="${esc(t('doc.prev'))}">${icon('left', 'flip')}</button>
               <label class="page-box"><span class="sr-only">${esc(t('doc.goto'))}</span>
-                <select id="pageSel">${doc.pages.map((p, i) => `<option value="${i}">${esc(t('doc.page', { n: p.n }))}</option>`).join('')}</select></label>
+                <select id="pageSel">${pageNums.map((n, i) => `<option value="${i}">${esc(t('doc.page', { n }))}</option>`).join('')}</select></label>
               <button class="icon-btn" type="button" data-act="next" aria-label="${esc(t('doc.next'))}">${icon('right', 'flip')}</button>
               <span class="bar-sep" aria-hidden="true"></span>
               <button class="icon-btn" type="button" data-act="zout" aria-label="${esc(t('doc.zoomOut'))}">${icon('zout')}</button>
@@ -164,7 +173,7 @@ export function mount(root, [id], query) {
     $('#pageSel', root).addEventListener('change', (e) => go(Number(e.target.value)));
     $$('[data-act]', root).forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
     $$('.toc-item', root).forEach((b) => b.addEventListener('click', () => {
-      const i = doc.pages.findIndex((p) => p.n === Number(b.dataset.page));
+      const i = pageNums.indexOf(Number(b.dataset.page));
       if (i >= 0) go(i);
       viewer.classList.remove('show-toc');
     }));
@@ -192,11 +201,11 @@ export function mount(root, [id], query) {
   }
 
   function go(i) {
-    if (!doc || i < 0 || i >= doc.pages.length || i === idx) return;
+    if (!doc || i < 0 || i >= pageNums.length || i === idx) return;
     const dirn = i > idx ? 1 : -1;
     idx = i;
     renderPage(dirn);
-    const p = doc.pages[idx].n;
+    const p = pageNums[idx];
     const qs = new URLSearchParams({ page: String(p) });
     if (p === want && hl) qs.set('hl', hl);
     if (p === want && citeN) qs.set('cite', citeN);
@@ -204,9 +213,29 @@ export function mount(root, [id], query) {
     setUrl(`/documents/${encodeURIComponent(doc.id)}?${qs}`);
   }
 
-  function renderPage(dirn) {
-    const page = doc.pages[idx];
+  async function renderPage(dirn) {
+    const pageNo = pageNums[idx];
     const paper = $('#paper', root);
+    $('#pageSel', root).value = String(idx);
+    $('[data-act=prev]', root).disabled = idx === 0;
+    $('[data-act=next]', root).disabled = idx === pageNums.length - 1;
+
+    let page = pageCache.get(pageNo);
+    if (!page) {
+      const seq = ++pageReqSeq;
+      paper.innerHTML = `<div class="paper-body"><div class="skel skel-line w70"></div><div class="skel skel-line w90"></div><div class="skel skel-line w60"></div></div>`;
+      try {
+        const res = await api(`/documents/${encodeURIComponent(doc.id)}/pages/${pageNo}`, { timeout: 10000 });
+        if (!alive || seq !== pageReqSeq) return;
+        page = res.page;
+        pageCache.set(pageNo, page);
+      } catch {
+        if (!alive || seq !== pageReqSeq) return;
+        paper.innerHTML = `<div class="paper-body"><p class="note">${esc(t('doc.loadFail'))}</p></div>`;
+        return;
+      }
+    }
+
     const onCited = page.n === want;
     const hlAnchor = onCited && hl && page.blocks.some((b) => b.a === hl) ? hl : null;
 
@@ -222,11 +251,12 @@ export function mount(root, [id], query) {
       return `<p${id}>${esc(b.text)}</p>`;
     };
 
+    const footNote = doc.provenance?.source?.includes('R1') ? t('doc.r1Note') : t('doc.synthetic');
     paper.style.setProperty('--z', zoom / 100);
     paper.innerHTML = `
       <header class="paper-head"><span dir="auto">${esc(doc.short)} · ${esc(doc.edition)}</span><span>${esc(t('doc.page', { n: page.n }))}</span></header>
       <div class="paper-body">${page.blocks.map(block).join('')}</div>
-      <footer class="paper-foot"><span>${esc(t('doc.synthetic'))}</span><span class="pf-n">${page.n}</span></footer>`;
+      <footer class="paper-foot"><span>${esc(footNote)}</span><span class="pf-n">${page.n}</span></footer>`;
     paper.setAttribute('aria-label', t('doc.page', { n: page.n }));
 
     if (dirn && !reduced()) {
@@ -245,9 +275,6 @@ export function mount(root, [id], query) {
     }
     if (keepMissing && !onCited) keepMissing.remove();
 
-    $('#pageSel', root).value = String(idx);
-    $('[data-act=prev]', root).disabled = idx === 0;
-    $('[data-act=next]', root).disabled = idx === doc.pages.length - 1;
     const sec = sectionFor(page.n);
     $$('.toc-item', root).forEach((b) => b.classList.toggle('active', !!sec && b.dataset.sec === sec.id));
 

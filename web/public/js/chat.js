@@ -175,14 +175,23 @@ export function mount(root, [convId]) {
 
     const counter = { n: 0 };
     const cards = r.cards.map((c) => `<article class="answer-card"><p dir="auto">${tokens(c.text, r.citations, counter)}</p></article>`).join('');
+    const flagsHtml = Array.isArray(r.safety_flags) && r.safety_flags.length
+      ? r.safety_flags.map((f) => {
+          const fk = `flag.${f}`;
+          const fl = t(fk) === fk ? f.replace(/_/g, ' ') : t(fk);
+          return `<span class="pill badge-warn">${icon('info')}<span>${esc(fl)}</span></span>`;
+        }).join('')
+      : '';
     const caveatsHtml = Array.isArray(r.caveats) && r.caveats.length
       ? `<div class="banner banner-warn">${icon('info')}<span>${r.caveats.map((c) => esc(c)).join(' · ')}</span></div>`
       : '';
+    const uiLang = getLang();
     const n = r.citations.length;
     el.innerHTML = `
       <div class="msg-head">
         ${mark('mark-sm')}<span class="msg-label">${esc(t('chat.label'))}</span>
         <span class="pill ${r.verdict === 'qualified' ? 'badge-warn' : 'pill-ok'}">${icon('shield')}<span>${esc(n === 1 ? t('chat.grounded1') : t('chat.grounded', { n }))}</span></span>
+        ${flagsHtml}
       </div>
       ${caveatsHtml}
       <div class="answer-cards">${cards}</div>
@@ -195,7 +204,7 @@ export function mount(root, [convId]) {
                 <span class="source-n">${c.n}</span>
                 <span class="source-body">
                   <span class="source-title" dir="auto" lang="${esc(c.language)}">${esc(c.title)}</span>
-                  <span class="source-meta"><span dir="auto">${esc(c.publisher)}</span> · ${esc(c.edition)} · §${esc(c.section)} · p.&nbsp;${c.page}${c.highlight ? '' : ` · <em>${esc(t('chat.pageOnly'))}</em>`}</span>
+                  <span class="source-meta"><span dir="auto">${esc(c.publisher)}</span> · ${esc(c.edition)} · §${esc(c.section)} · p.&nbsp;${c.page}${c.language && c.language !== uiLang ? ` · <em>${esc(t('chat.crossLang'))} (${esc(c.language.toUpperCase())})</em>` : ''}${c.highlight ? '' : ` · <em>${esc(t('chat.pageOnly'))}</em>`}</span>
                 </span>
                 <span class="source-go">${icon('arrow', 'flip')}</span>
               </a>
