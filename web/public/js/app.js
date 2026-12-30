@@ -12,7 +12,7 @@ import * as calc from './calc.js';
 const ROUTES = [
   { re: /^\/chat(?:\/(c-[a-f0-9]{12}))?\/?$/, view: chat, nav: 'chat', title: 'nav.chat' },
   { re: /^\/library\/?$/, view: library, nav: 'library', title: 'nav.library' },
-  { re: /^\/documents\/([\w-]{1,40})\/?$/, view: viewer, nav: 'library', title: 'nav.library' },
+  { re: /^\/documents\/([\w-]{1,64})\/?$/, view: viewer, nav: 'library', title: 'nav.library' },
   { re: /^\/calculators(?:\/([\w-]{1,40}))?\/?$/, view: calc, nav: 'calculators', title: 'nav.calculators' },
 ];
 
