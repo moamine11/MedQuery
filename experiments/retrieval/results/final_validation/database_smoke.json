@@ -1,0 +1,12 @@
+{
+  "database": "medical_rag",
+  "database_user": "medical_user",
+  "original_passages": 14610,
+  "eligible_passages_after_filters": 13086,
+  "excluded_passages": 1524,
+  "sample_filter_checks": {
+    "arabic_title_page_24052_excluded": true,
+    "arabic_bibliography_24058_excluded": true,
+    "arabic_clinical_passage_24133_kept": true
+  }
+}

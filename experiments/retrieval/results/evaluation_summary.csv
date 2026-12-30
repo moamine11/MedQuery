@@ -1,0 +1,5 @@
+﻿method,queries_evaluated,precision_at_5,recall_at_5,mrr,mean_latency_seconds,judgement_status
+BM25,10,0.08,0.2,0.2,6.554260000000001,provisional_seed_labels
+DENSE,10,0.08,0.25,0.25,7.11172,provisional_seed_labels
+HYBRID,10,0.06000000000000001,0.15,0.15,7.226039999999999,provisional_seed_labels
+HYBRID_RERANKED,10,0.08,0.25,0.2,137.89513,provisional_seed_labels

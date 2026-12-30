@@ -1,0 +1,20 @@
+{
+  "HTA": ["hypertension artérielle"],
+  "DT2": ["diabète de type 2"],
+  "IRC": ["insuffisance rénale chronique"],
+  "AVC": ["accident vasculaire cérébral"],
+  "BPCO": ["bronchopneumopathie chronique obstructive"],
+  "TB": ["tuberculose"],
+  "UTI": ["infection urinaire"],
+  "DVT": ["thrombose veineuse profonde"],
+  "FA": ["fibrillation auriculaire"],
+  "ASA": ["acide acétylsalicylique"],
+  "COPD": ["bronchopneumopathie chronique obstructive"],
+  "HCTZ": ["hydrochlorothiazide"],
+  "HIV": ["virus de l'immunodéficience humaine"],
+  "IV": ["intraveineux"],
+  "IM": ["intramusculaire"],
+  "PO": ["voie orale"],
+  "SC": ["voie sous-cutanée"],
+  "MS": ["sclérose en plaques", "étudiant en médecine"]
+}

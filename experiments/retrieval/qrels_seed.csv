@@ -1,0 +1,11 @@
+﻿query_id,chunk_id,relevance,judgement_status,evidence_note
+CKD-001-EN-FR,21523,2,provisional_seed,"French HAS passage proposes ACEi/ARB above 140/90 mmHg and states targets, including stricter targets in selected situations."
+HTA-001-EN-FR,30515,2,provisional_seed,French WHO passage describes adult treatment eligibility and immediate-treatment thresholds.
+HTA-002-FR-FR,30036,2,provisional_seed,French passage lists IEC plus diuretic and ARA II plus diuretic combinations.
+HTA-003-AR-FR,30007,2,provisional_seed,French passage describes thiazide diuretics and their use as monotherapy in mild-to-moderate hypertension.
+HIV-001-FR-EN,25615,2,provisional_seed,English guideline revision passage states dolutegravir plus lamivudine is recommended regardless of baseline HIV viral load.
+HIV-002-AR-EN,26140,2,provisional_seed,English passage identifies nevirapine and oral zidovudine as no longer recommended for ART optimization during viral suppression.
+ENDO-001-EN-EN,19258,2,provisional_seed,English ESHRE passage discusses transvaginal ultrasound in adults and careful use/informed discussion in young women.
+KTR-001-FR-EN,20827,2,provisional_seed,"English renal-association passage lists transplant renal artery stenosis, non-compliance and rarer secondary causes."
+T2D-001-AR-EN,25353,2,provisional_seed,"English ADA/EASD passage says to consider type 1 diabetes, monogenic diabetes and hypercortisolism based on clinical context and treatment response."
+HBV-001-EN-EN,23722,2,provisional_seed,English WHO passage discusses conditional adolescent eligibility recommendations and preferred antiviral options.
