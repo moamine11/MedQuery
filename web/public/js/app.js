@@ -178,6 +178,10 @@ function renderStatus() {
   pill.dataset.state = service.kind;
   $('#statusText').textContent = t(label);
   pill.setAttribute('aria-label', t(label));
+  const railNote = $('.rail-note');
+  if (railNote && service.data) {
+    railNote.innerHTML = `<span class="rn-dot"></span>${esc(t(service.data.mode === 'live' ? 'nav.live' : 'nav.local'))}`;
+  }
   if (!$('#statusPop').hidden) fillStatusPop();
 }
 
@@ -191,11 +195,13 @@ function fillStatusPop() {
     <dl class="kv-list">
       ${row('status.index', `<span class="state-tag" data-state="${d.index.state}">${esc(t(`status.${d.index.state}`))}</span>`)}
       ${row('status.nlp', `<span class="state-tag" data-state="${d.nlp.state === 'ok' ? 'ready' : d.nlp.state === 'degraded' ? 'updating' : 'unavailable'}">${esc(t(d.nlp.state === 'ok' ? 'status.ok' : d.nlp.state === 'degraded' ? 'status.degraded' : 'status.unavailable'))}</span>`)}
-      ${row('status.mode', esc(t('status.mock')))}
+      ${row('status.mode', esc(t(d.mode === 'live' ? 'status.live' : 'status.mock')))}
+      ${d.nlp?.retrieval_mode ? row('status.retrieval', `<code>${esc(d.nlp.retrieval_mode)}</code>`) : ''}
+      ${d.nlp?.model ? row('status.model', `<code>${esc(d.nlp.model)}</code>`) : ''}
       ${row('status.docs', num(d.index.documents))}
       ${row('status.passages', num(d.index.passages))}
       ${row('status.version', `<code>${esc(d.index.version)}</code>`)}
-      ${row('status.last', esc(new Date(d.index.last_indexed).toLocaleString(LANGS[getLang()].locale, { dateStyle: 'medium', timeStyle: 'short' })))}
+      ${row('status.last', d.index.last_indexed ? esc(new Date(d.index.last_indexed).toLocaleString(LANGS[getLang()].locale, { dateStyle: 'medium', timeStyle: 'short' })) : '—')}
       ${row('status.api', `<code>v${esc(d.api_version)}</code>`)}
     </dl>`}
     <button class="btn ghost sm pop-btn" type="button" data-scn>${icon('sliders')}${esc(t('set.scenario'))}: ${esc(t(`sc.${scenario.get()}`))}</button>`;

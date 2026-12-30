@@ -40,6 +40,8 @@ dumps/
 *.backup
 *.sql.gz
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
 
 # Internal development documentation and historical audits (keep docs/ingestion/ specs & runtime schema tracked)
