@@ -103,10 +103,45 @@ def _doc_row_to_dalil(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _env_openrouter_key() -> str | None:
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if key:
+        return key
+    key_file = os.environ.get("OPENROUTER_API_KEY_FILE", "").strip()
+    if key_file and os.path.isfile(key_file):
+        with open(key_file, encoding="utf-8") as fh:
+            return fh.read().strip() or None
+    return None
+
+
+def _grounded_prompt(question: str, lang: str, evidence: list[dict[str, Any]]) -> str:
+    lang_names = {"fr": "French", "ar": "Arabic", "en": "English"}
+    lang_name = lang_names.get(lang, "French")
+    labels = " or ".join(f"[{p['citation_id']}]" for p in evidence)
+    blocks = "\n\n".join(f"[{p['citation_id']}]\n{p['text']}" for p in evidence)
+    return (
+        f"Answer the medical question in {lang_name} using ONLY the numbered evidence passages below. "
+        f"Cite every factual claim with its supporting passage label ({labels}). "
+        f"Preserve all numbers, dosages, units, patient groups, and contraindications exactly. "
+        f"Do not diagnose patients or add facts not present in the passages. "
+        f"If the passages do not contain enough evidence to answer the question, reply with exactly: ABSTAIN\n"
+        f"Question: {question}\n\n{blocks}"
+    )
+
+
 class NLPServiceState:
-    def __init__(self, dsn: str, llm_worker_url: str | None = None, include_educational: bool = False) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        llm_worker_url: str | None = None,
+        openrouter_key: str | None = None,
+        openrouter_model: str = "qwen/qwen3.5-9b",
+        include_educational: bool = False,
+    ) -> None:
         self.dsn = dsn
         self.llm_worker_url = (llm_worker_url or "").strip().rstrip("/") or None
+        self.openrouter_key = (openrouter_key or "").strip() or None
+        self.openrouter_model = openrouter_model.strip() or "qwen/qwen3.5-9b"
         self.include_educational = include_educational
         self.documents: list[dict[str, Any]] = []
         self.documents_by_id: dict[str, dict[str, Any]] = {}
@@ -135,22 +170,34 @@ class NLPServiceState:
         self.passage_count = len(passages)
         self.retriever = R1BM25Retriever(passages)
         dt = time.perf_counter() - t0
+        mode_label = (
+            self.llm_worker_url
+            if self.llm_worker_url
+            else (f"openrouter:{self.openrouter_model}" if self.openrouter_key else "extractive_no_gpu")
+        )
         print(
             f"[nlp-api] Loaded R1 serving layer in {dt:.2f}s: "
             f"{len(self.documents)} documents, {self.passage_count} searchable passages "
-            f"(include_educational={self.include_educational}, llm_worker={self.llm_worker_url or 'extractive_no_gpu'})",
+            f"(include_educational={self.include_educational}, llm={mode_label})",
             flush=True,
         )
 
     def status(self) -> dict[str, Any]:
+        if self.llm_worker_url:
+            gen_mode, endpoint = "qwen_worker", self.llm_worker_url
+        elif self.openrouter_key:
+            gen_mode, endpoint = "openrouter", f"openrouter ({self.openrouter_model})"
+        else:
+            gen_mode, endpoint = "extractive_no_gpu", "local R1 BM25 + verify_response (no GPU worker attached)"
         return {
             "api_version": API_VERSION,
             "service": "medquery-nlp-api",
             "mode": "live",
             "nlp": {
                 "state": "ok",
-                "generation_mode": "qwen_worker" if self.llm_worker_url else "extractive_no_gpu",
-                "endpoint": self.llm_worker_url or "local R1 BM25 + verify_response (no GPU worker attached)",
+                "generation_mode": gen_mode,
+                "model": self.openrouter_model if self.openrouter_key and not self.llm_worker_url else "Qwen/Qwen3.5-9B",
+                "endpoint": endpoint,
             },
             "index": {
                 "state": "ready" if self.retriever is not None else "unavailable",
@@ -294,6 +341,46 @@ class NLPServiceState:
         with urllib.request.urlopen(req, timeout=45) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
+    def _call_openrouter(self, question: str, lang: str, evidence: list[dict[str, Any]]) -> dict[str, Any]:
+        assert self.openrouter_key
+        prompt_text = _grounded_prompt(question, lang, evidence)
+        payload = {
+            "model": self.openrouter_model,
+            "messages": [{"role": "user", "content": prompt_text}],
+            "temperature": 0.0,
+            "max_tokens": 512,
+            "reasoning": {"effort": "none"},
+        }
+        req = urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "authorization": f"Bearer {self.openrouter_key}",
+                "content-type": "application/json",
+                "http-referer": "http://localhost:3108",
+                "x-title": "MedQuery Dalil Local Dev",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        raw = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        # Strip any residual thinking block if provider ignores reasoning=none
+        cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+        if not cleaned or cleaned == "ABSTAIN" or cleaned.startswith("ABSTAIN"):
+            return {"answer": "ABSTAIN", "citations": [], "abstained": True}
+        valid_ids = {e["citation_id"] for e in evidence}
+        found = []
+        for m in re.finditer(r"\[(C\d+)\]", cleaned):
+            cid = m.group(1)
+            if cid not in valid_ids:
+                return {"answer": "ABSTAIN", "citations": [], "abstained": True}
+            if cid not in found:
+                found.append(cid)
+        if not found:
+            return {"answer": "ABSTAIN", "citations": [], "abstained": True}
+        return {"answer": cleaned, "citations": found, "abstained": False}
+
     def answer(self, question: str, lang: str = "fr", history: list[dict[str, str]] | None = None) -> dict[str, Any]:
         t0 = time.perf_counter()
         if DIAGNOSTIC_RE.search(question):
@@ -330,22 +417,22 @@ class NLPServiceState:
         variants = get_retrieval_query_variants(processed)
         search_queries = variants.get("all") or [question]
         assert self.retriever is not None
-        hits = self.retriever.search(search_queries, top_k=3, candidate_k=30)
+        hits = self.retriever.search(search_queries, top_k=5, candidate_k=40)
 
         # Evidence-sufficiency gate: require both BM25 score floor and distinctive-term coverage
         generic = {
             "what", "which", "when", "where", "how", "does", "for", "with", "from", "that", "this", "the", "and",
             "are", "after", "before", "initial", "first", "line", "treatment", "therapy", "management", "patient",
-            "confirmed", "work", "guideline", "protocol", "dose", "dosage",
+            "confirmed", "work", "guideline", "protocol", "dose", "dosage", "target", "recommendations",
             "quel", "quelle", "quels", "quelles", "est", "sont", "pour", "dans", "avec", "sans", "chez", "les",
-            "des", "une", "prise", "charge", "initiale", "traitement", "protocole", "patient", "malade",
-            "ما", "هو", "هي", "في", "من", "على", "عن", "علاج", "التكفل",
+            "des", "une", "prise", "charge", "initiale", "traitement", "protocole", "patient", "malade", "recommandations",
+            "ما", "هو", "هي", "في", "من", "على", "عن", "علاج", "التكفل", "توصيات", "ارشادات",
         }
         def _fold(s: str) -> str:
             return "".join(c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c))
 
         q_tokens = [t for t in re.findall(r"[a-z\u0600-\u06ff]{3,}", _fold(question)) if t not in generic]
-        min_score = 4.0 if processed_dict.get("language") == "ar" else 6.0
+        min_score = 2.5 if processed_dict.get("language") == "ar" else 4.0
 
         def _is_sufficient(hit: dict[str, Any]) -> bool:
             if float(hit.get("score", 0.0)) < min_score:
@@ -354,7 +441,7 @@ class NLPServiceState:
                 return True
             hay = _fold(hit.get("retrieval_text", "") + " " + hit.get("title_as_published", ""))
             matched_toks = sum(1 for tok in q_tokens if tok in hay)
-            return (matched_toks / len(q_tokens)) >= 0.45
+            return (matched_toks / len(q_tokens)) >= 0.34
 
         hits = [h for h in hits if _is_sufficient(h)]
         if not hits:
@@ -375,7 +462,7 @@ class NLPServiceState:
         if resp_lang not in {"en", "fr", "ar"}:
             resp_lang = "fr"
 
-        # 3. Generation (remote GPU worker if configured, else strictly extractive R1 preview)
+        # 3. Generation (local GPU worker > OpenRouter Qwen3.5-9B > extractive fallback)
         generation_mode = "extractive_no_gpu"
         if self.llm_worker_url:
             try:
@@ -393,6 +480,25 @@ class NLPServiceState:
                     "cards": [],
                     "citations": [],
                     "caveats": ["Local GPU generation worker is unavailable; failing closed."],
+                    "safety_flags": ["insufficient_evidence"],
+                    "latency_ms": int((time.perf_counter() - t0) * 1000),
+                }
+        elif self.openrouter_key:
+            try:
+                gen = self._call_openrouter(question, resp_lang, evidence)
+                answer_c = gen.get("answer", "ABSTAIN")
+                cites_c = gen.get("citations", [])
+                abstained = bool(gen.get("abstained", False)) or answer_c.strip() == "ABSTAIN"
+                generation_mode = f"openrouter:{self.openrouter_model}"
+            except Exception:
+                return {
+                    "api_version": API_VERSION,
+                    "status": "no_context",
+                    "verdict": "abstain",
+                    "reason": "llm_worker_unavailable",
+                    "cards": [],
+                    "citations": [],
+                    "caveats": ["OpenRouter Qwen generation failed; failing closed."],
                     "safety_flags": ["insufficient_evidence"],
                     "latency_ms": int((time.perf_counter() - t0) * 1000),
                 }
@@ -516,6 +622,8 @@ def main() -> None:
     state = NLPServiceState(
         dsn=_env_dsn(),
         llm_worker_url=os.environ.get("LLM_WORKER_URL"),
+        openrouter_key=_env_openrouter_key(),
+        openrouter_model=os.environ.get("OPENROUTER_MODEL", "qwen/qwen3.5-9b"),
         include_educational=os.environ.get("MEDQUERY_INCLUDE_EDUCATIONAL", "0") == "1",
     )
     server = ThreadingHTTPServer((host, port), make_handler(state))
