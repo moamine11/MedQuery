@@ -1,0 +1,222 @@
+// Dalil — application backend (SRS §08). Zero dependencies, runs fully offline.
+// Serves the physician UI and a versioned API backed by mock NLP fixtures.
+import http from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { join, extname, normalize, sep } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { DOCUMENTS, getDocument, searchDocuments, meta, passageCount } from './mock/documents.js';
+import { answer } from './mock/nlp.js';
+import { listCalculators, calculate, verifyRegistry } from './mock/calculators.js';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const PUBLIC = join(ROOT, 'public');
+const PORT = Number(process.env.PORT) || 3000;
+const API_VERSION = '1.0';
+const BOOT = Date.now();
+
+const registry = verifyRegistry((...a) => console.error(...a));
+console.log('[dalil] calculator registry', JSON.stringify(registry));
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+  '.ico': 'image/x-icon', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+const SECURITY = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  'x-robots-tag': 'noindex, nofollow',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+};
+
+// ---------- demo session state (in memory; prototype only, SRS CHAT-03) ----------
+const sessions = new Map();
+const MAX_SESSIONS = 5000;
+const MAX_CONVERSATIONS = 30;
+const MAX_MESSAGES = 80;
+
+function session(req, res) {
+  const m = /(?:^|;\s*)dalil_sid=([a-f0-9]{32})/.exec(req.headers.cookie || '');
+  let id = m && m[1];
+  if (!id) {
+    id = randomBytes(16).toString('hex');
+    const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+    res.setHeader('set-cookie', `dalil_sid=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`);
+  }
+  let s = sessions.get(id);
+  if (!s) {
+    if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
+    s = { conversations: new Map() };
+  } else sessions.delete(id);
+  sessions.set(id, s); // re-insert keeps the Map in LRU order
+  return s;
+}
+
+// ---------- tiny per-IP rate limiter ----------
+const buckets = new Map();
+function limited(req, key, perMinute) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const k = `${key}:${ip}`; const now = Date.now();
+  const b = buckets.get(k) || { tokens: perMinute, at: now };
+  b.tokens = Math.min(perMinute, b.tokens + ((now - b.at) / 60000) * perMinute); b.at = now;
+  if (buckets.size > 20000) buckets.clear();
+  buckets.set(k, b);
+  if (b.tokens < 1) return true;
+  b.tokens -= 1; return false;
+}
+
+// ---------- helpers ----------
+const SCENARIOS = new Set(['normal', 'slow', 'timeout', 'error', 'index_down', 'updating']);
+const scenarioOf = (req) => (SCENARIOS.has(req.headers['x-demo-scenario']) ? req.headers['x-demo-scenario'] : 'normal');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rand = (a, b) => Math.round(a + Math.random() * (b - a));
+
+function send(res, status, body, headers = {}) {
+  if (res.writableEnded || res.destroyed) return;
+  const data = body === undefined ? '' : JSON.stringify(body);
+  res.writeHead(status, { ...SECURITY, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-api-version': API_VERSION, ...headers });
+  res.end(data);
+}
+const fail = (res, status, code, message, extra = {}) => send(res, status, { api_version: API_VERSION, status: 'error', error: { code, message }, ...extra });
+
+function readJson(req, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('too large'), { code: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('bad json'), { code: 400 })); } });
+    req.on('error', reject);
+  });
+}
+
+function indexState(sc) { return sc === 'index_down' ? 'unavailable' : sc === 'updating' ? 'updating' : 'ready'; }
+
+// ---------- API ----------
+async function api(req, res, url) {
+  const path = url.pathname.replace(/^\/api(\/v1)?/, '') || '/';
+  const sc = scenarioOf(req);
+  const method = req.method;
+
+  if (path === '/status' && method === 'GET') {
+    return send(res, 200, {
+      api_version: API_VERSION, service: 'dalil-web', mode: 'mock',
+      nlp: { state: sc === 'error' ? 'degraded' : sc === 'index_down' ? 'unavailable' : 'ok', endpoint: 'local mock (in-process)' },
+      index: { state: indexState(sc), documents: DOCUMENTS.length, passages: passageCount, version: 'local-idx/v1', last_indexed: '2026-11-20T08:00:00Z' },
+      calculators: { approved: registry.filter((c) => c.status === 'approved').length, pending: registry.filter((c) => c.status !== 'approved').length },
+      uptime_s: Math.round((Date.now() - BOOT) / 1000), time: new Date().toISOString(),
+    });
+  }
+
+  if (path === '/documents' && method === 'GET') {
+    return send(res, 200, { api_version: API_VERSION, ...searchDocuments(url.searchParams) });
+  }
+  let m = /^\/documents\/([\w-]{1,40})$/.exec(path);
+  if (m && method === 'GET') {
+    const d = getDocument(m[1]);
+    if (!d) return fail(res, 404, 'DOCUMENT_NOT_FOUND', 'No document with this id in the local index.');
+    const body = { api_version: API_VERSION, document: { ...meta(d), sections: d.sections, pages: d.asset.available ? d.pages : [] } };
+    return send(res, 200, body);
+  }
+
+  if (path === '/answers' && method === 'POST') {
+    if (limited(req, 'answers', 40)) return fail(res, 429, 'RATE_LIMITED', 'Too many questions. Wait a moment.');
+    let body;
+    try { body = await readJson(req); } catch (e) { return fail(res, e.code || 400, 'BAD_REQUEST', 'Invalid request body.'); }
+    const question = typeof body.question === 'string' ? body.question.trim() : '';
+    if (!question) return fail(res, 400, 'EMPTY_QUESTION', 'A question is required.');
+    if (question.length > 1000) return fail(res, 400, 'QUESTION_TOO_LONG', 'Questions are limited to 1000 characters.');
+    const lang = ['en', 'fr', 'ar'].includes(body.lang) ? body.lang : 'en';
+    const s = session(req, res);
+
+    if (sc === 'index_down') { await sleep(500); return fail(res, 503, 'INDEX_UNAVAILABLE', 'The local document index is not available.', { index_state: 'unavailable' }); }
+    if (sc === 'error') { await sleep(800); return fail(res, 502, 'NLP_SERVICE_ERROR', 'The answer service returned an error.'); }
+    const delay = sc === 'timeout' ? 20000 : sc === 'slow' ? rand(5200, 6400) : rand(1100, 1700);
+    await sleep(delay);
+    if (res.destroyed) return; // client gave up (timeout scenario)
+
+    let conv = typeof body.conversation_id === 'string' ? s.conversations.get(body.conversation_id) : null;
+    if (!conv) {
+      if (s.conversations.size >= MAX_CONVERSATIONS) s.conversations.delete(s.conversations.keys().next().value);
+      const id = `c-${randomBytes(6).toString('hex')}`;
+      conv = { id, title: question.length > 60 ? `${question.slice(0, 57)}…` : question, created_at: new Date().toISOString(), messages: [], topic: null };
+      s.conversations.set(id, conv);
+    }
+    const r = answer(question, lang, conv.topic);
+    if (r.topic) conv.topic = r.topic;
+    const now = new Date().toISOString();
+    const response = { status: r.status, reason: r.reason || null, cards: r.cards, citations: r.citations, latency_ms: delay };
+    conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'user', text: question, at: now });
+    conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'assistant', at: now, response });
+    if (conv.messages.length > MAX_MESSAGES) conv.messages.splice(0, conv.messages.length - MAX_MESSAGES);
+    conv.updated_at = now;
+    return send(res, 200, { api_version: API_VERSION, conversation_id: conv.id, index_state: indexState(sc), ...response });
+  }
+
+  if (path === '/conversations' && method === 'GET') {
+    const s = session(req, res);
+    const list = [...s.conversations.values()].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+      .map(({ id, title, created_at, updated_at, messages }) => ({ id, title, created_at, updated_at, message_count: messages.length }));
+    return send(res, 200, { api_version: API_VERSION, conversations: list });
+  }
+  m = /^\/conversations\/(c-[a-f0-9]{12})$/.exec(path);
+  if (m) {
+    const s = session(req, res);
+    const conv = s.conversations.get(m[1]);
+    if (!conv) return fail(res, 404, 'CONVERSATION_NOT_FOUND', 'This conversation no longer exists in the demo session.');
+    if (method === 'GET') return send(res, 200, { api_version: API_VERSION, conversation: { id: conv.id, title: conv.title, created_at: conv.created_at, messages: conv.messages } });
+    if (method === 'DELETE') { s.conversations.delete(conv.id); return send(res, 200, { api_version: API_VERSION, deleted: conv.id }); }
+  }
+
+  if (path === '/calculators' && method === 'GET') {
+    return send(res, 200, { api_version: API_VERSION, registry: 'demo', calculators: listCalculators() });
+  }
+  m = /^\/calculators\/([\w-]{1,40})\/calculate$/.exec(path);
+  if (m && method === 'POST') {
+    if (limited(req, 'calc', 120)) return fail(res, 429, 'RATE_LIMITED', 'Too many calculations. Wait a moment.');
+    let body;
+    try { body = await readJson(req, 4096); } catch (e) { return fail(res, e.code || 400, 'BAD_REQUEST', 'Invalid request body.'); }
+    const r = calculate(m[1], body.inputs);
+    return send(res, r.http, { api_version: API_VERSION, ...r.body });
+  }
+
+  return fail(res, 404, 'NOT_FOUND', 'Unknown API route.');
+}
+
+// ---------- static files + SPA fallback ----------
+async function serveFile(res, file, cache) {
+  const data = await readFile(file);
+  res.writeHead(200, { ...SECURITY, 'content-type': MIME[extname(file)] || 'application/octet-stream', 'cache-control': cache });
+  res.end(data);
+}
+
+async function statics(req, res, url) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD_NOT_ALLOWED', '');
+  let rel;
+  try { rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, ''); } catch { return fail(res, 400, 'BAD_PATH', ''); }
+  const file = join(PUBLIC, rel);
+  if (rel && (file + sep).startsWith(PUBLIC + sep) && !rel.split(sep).some((p) => p.startsWith('.'))) {
+    try {
+      const st = await stat(file);
+      if (st.isFile()) return serveFile(res, file, rel.startsWith('fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+    } catch { /* fall through */ }
+  }
+  if (/\.[a-z0-9]{2,6}$/i.test(rel)) return fail(res, 404, 'NOT_FOUND', '');
+  if (url.pathname === '/') { res.writeHead(302, { location: '/chat' }); return res.end(); }
+  return serveFile(res, join(PUBLIC, 'index.html'), 'no-cache');
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://local');
+  try {
+    if (url.pathname === '/healthz') return send(res, 200, { ok: true });
+    if (url.pathname.startsWith('/api/') || url.pathname === '/api') return await api(req, res, url);
+    return await statics(req, res, url);
+  } catch (e) {
+    console.error('[dalil] unhandled', e);
+    if (!res.headersSent) fail(res, 500, 'INTERNAL', 'Unexpected server error.');
+  }
+});
+server.requestTimeout = 30000;
+server.listen(PORT, () => console.log(`[dalil] listening on http://localhost:${PORT}`));
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => process.exit(0)));
