@@ -529,7 +529,7 @@ class NLPServiceState:
         })
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
-        if abstained or verdict["final_action"] == "replace_with_abstention":
+        if abstained or verdict["final_action"] == "replace_with_abstention" or verdict["verdict"] in {"abstain", "reject"}:
             return {
                 "api_version": API_VERSION,
                 "status": "no_context",
