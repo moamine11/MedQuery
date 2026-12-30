@@ -10,6 +10,8 @@ const PHI = /(\d[\d\s.-]{8,}\d)|([\w.+-]+@[\w-]+\.[\w.]{2,})|(\b\d{1,2}[/.-]\d{1
 const SUGGESTIONS = [['s1', 'heart'], ['s2', 'baby'], ['s3', 'thermo'], ['s4', 'question']];
 
 const citeHref = (c, convId) => {
+  // R1 document keys are not the mock doc-### IDs. Link only with a real mapping.
+  if (!c?.document_id) return null;
   const p = new URLSearchParams({ page: String(c.page), cite: String(c.n) });
   if (c.highlight?.anchor) p.set('hl', c.highlight.anchor);
   if (convId) p.set('from', `/chat/${convId}`);
@@ -144,10 +146,28 @@ export function mount(root, [convId]) {
       if (!tok || /^\s+$/.test(tok)) return tok;
       const html = tok.replace(/\[(\d+)\]/g, (m, d) => {
         const c = cits.find((x) => String(x.n) === d);
-        return c ? `<a class="cite" data-link href="${esc(citeHref(c, conv.id))}" aria-label="${esc(t('chat.cite', { n: d }))}">${d}</a>` : m;
+        if (!c) return m;
+        const href = citeHref(c, conv.id);
+        return href
+          ? `<a class="cite" data-link href="${esc(href)}" aria-label="${esc(t('chat.cite', { n: d }))}">${d}</a>`
+          : `<span class="cite" aria-label="${esc(t('chat.cite', { n: d }))}">${d}</span>`;
       });
       return `<span class="w" style="--w:${counter.n++}">${html}</span>`;
     }).join('');
+  }
+
+  function citationSource(c, i) {
+    const href = citeHref(c, conv.id);
+    const tag = href ? 'a' : 'div';
+    const attrs = href ? `data-link href="${esc(href)}"` : 'aria-disabled="true"';
+    const body = `
+      <span class="source-n">${c.n}</span>
+      <span class="source-body">
+        <span class="source-title" dir="auto" lang="${esc(c.language)}">${esc(c.title)}</span>
+        <span class="source-meta"><span dir="auto">${esc(c.publisher)}</span> ?? ${esc(c.edition)} ?? ??${esc(c.section)} ?? p.&nbsp;${esc(c.page)}</span>
+      </span>
+      <span class="source-go">${icon('arrow', 'flip')}</span>`;
+    return `<li style="--s:${i}"><${tag} class="source spot" ${attrs}>${body}</${tag}></li>`;
   }
 
   function answerBlock(r, animate, question) {
@@ -185,17 +205,7 @@ export function mount(root, [convId]) {
       <section class="sources" style="--d:${counter.n}" aria-label="${esc(t('chat.sources'))}">
         <h3 class="sources-title">${esc(t('chat.sources'))}</h3>
         <ol class="source-list">
-          ${r.citations.map((c, i) => `
-            <li style="--s:${i}">
-              <a class="source spot" data-link href="${esc(citeHref(c, conv.id))}">
-                <span class="source-n">${c.n}</span>
-                <span class="source-body">
-                  <span class="source-title" dir="auto" lang="${esc(c.language)}">${esc(c.title)}</span>
-                  <span class="source-meta"><span dir="auto">${esc(c.publisher)}</span> · ${esc(c.edition)} · §${esc(c.section)} · p.&nbsp;${c.page}${c.highlight ? '' : ` · <em>${esc(t('chat.pageOnly'))}</em>`}</span>
-                </span>
-                <span class="source-go">${icon('arrow', 'flip')}</span>
-              </a>
-            </li>`).join('')}
+          ${r.citations.map(citationSource).join('')}
         </ol>
       </section>
       <div class="msg-foot" style="--d:${counter.n}">
@@ -252,7 +262,7 @@ export function mount(root, [convId]) {
     pending = true; syncSend(); form.classList.add('busy'); chatEl.classList.add('is-busy');
     ctrl = new AbortController();
     try {
-      const r = await api('/answers', { method: 'POST', body: { question: q, conversation_id: conv.id, lang: getLang() }, timeout: 12000, signal: ctrl.signal });
+      const r = await api('/answers', { method: 'POST', body: { question: q, conversation_id: conv.id, lang: getLang() }, timeout: 280000, signal: ctrl.signal });
       if (!alive) return;
       const first = !conv.id;
       conv.id = r.conversation_id;

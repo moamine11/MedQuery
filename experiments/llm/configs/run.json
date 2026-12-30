@@ -1,0 +1,9 @@
+{
+  "max_input": 4096,
+  "max_new_tokens": 512,
+  "batch_size": 1,
+  "dtype": "bfloat16",
+  "do_sample": false,
+  "enable_thinking": false,
+  "seed": 410
+}

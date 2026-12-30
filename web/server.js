@@ -6,7 +6,7 @@ import { join, extname, normalize, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DOCUMENTS, getDocument, searchDocuments, meta, passageCount } from './mock/documents.js';
-import { answer } from './mock/nlp.js';
+import { answer, health } from './rag-client.js';
 import { listCalculators, calculate, verifyRegistry } from './mock/calculators.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
@@ -99,16 +99,23 @@ async function api(req, res, url) {
   const method = req.method;
 
   if (path === '/status' && method === 'GET') {
+    const backend = await health();
     return send(res, 200, {
-      api_version: API_VERSION, service: 'dalil-web', mode: 'mock',
-      nlp: { state: sc === 'error' ? 'degraded' : sc === 'index_down' ? 'unavailable' : 'ok', endpoint: 'local mock (in-process)' },
-      index: { state: indexState(sc), documents: DOCUMENTS.length, passages: passageCount, version: 'local-idx/v1', last_indexed: '2026-11-20T08:00:00Z' },
+      api_version: API_VERSION, service: 'dalil-web', mode: 'rag',
+      nlp: { state: backend.ok ? 'ok' : 'degraded', endpoint: 'Python RAG API' },
+      index: {
+        state: backend.ok ? indexState(sc) : 'unavailable',
+        documents: backend.documents || 0,
+        passages: backend.research_rows || 0,
+        version: 'R1 research view',
+        last_indexed: null,
+      },
       calculators: { approved: registry.filter((c) => c.status === 'approved').length, pending: registry.filter((c) => c.status !== 'approved').length },
       uptime_s: Math.round((Date.now() - BOOT) / 1000), time: new Date().toISOString(),
     });
   }
 
-  if (path === '/documents' && method === 'GET') {
+  if (path === "/documents" && method === 'GET') {
     return send(res, 200, { api_version: API_VERSION, ...searchDocuments(url.searchParams) });
   }
   let m = /^\/documents\/([\w-]{1,40})$/.exec(path);
@@ -131,9 +138,6 @@ async function api(req, res, url) {
 
     if (sc === 'index_down') { await sleep(500); return fail(res, 503, 'INDEX_UNAVAILABLE', 'The local document index is not available.', { index_state: 'unavailable' }); }
     if (sc === 'error') { await sleep(800); return fail(res, 502, 'NLP_SERVICE_ERROR', 'The answer service returned an error.'); }
-    const delay = sc === 'timeout' ? 20000 : sc === 'slow' ? rand(5200, 6400) : rand(1100, 1700);
-    await sleep(delay);
-    if (res.destroyed) return; // client gave up (timeout scenario)
 
     let conv = typeof body.conversation_id === 'string' ? s.conversations.get(body.conversation_id) : null;
     if (!conv) {
@@ -142,10 +146,10 @@ async function api(req, res, url) {
       conv = { id, title: question.length > 60 ? `${question.slice(0, 57)}…` : question, created_at: new Date().toISOString(), messages: [], topic: null };
       s.conversations.set(id, conv);
     }
-    const r = answer(question, lang, conv.topic);
+    const r = await answer(question, lang, conv.topic);
     if (r.topic) conv.topic = r.topic;
     const now = new Date().toISOString();
-    const response = { status: r.status, reason: r.reason || null, cards: r.cards, citations: r.citations, latency_ms: delay };
+    const response = { status: r.status, reason: r.reason || null, cards: r.cards, citations: r.citations, latency_ms: Number.isFinite(r.latency_ms) ? r.latency_ms : 0 };
     conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'user', text: question, at: now });
     conv.messages.push({ id: `m-${randomBytes(4).toString('hex')}`, role: 'assistant', at: now, response });
     if (conv.messages.length > MAX_MESSAGES) conv.messages.splice(0, conv.messages.length - MAX_MESSAGES);
@@ -217,6 +221,6 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) fail(res, 500, 'INTERNAL', 'Unexpected server error.');
   }
 });
-server.requestTimeout = 30000;
+server.requestTimeout = 300000;
 server.listen(PORT, () => console.log(`[dalil] listening on http://localhost:${PORT}`));
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => process.exit(0)));
